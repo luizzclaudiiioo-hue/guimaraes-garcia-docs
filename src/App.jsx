@@ -149,11 +149,12 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ max_tokens: 1000, messages: [{ role: "user", content: EXTRACTION_PROMPT + "\n\n" + texto }] }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
       const parsed = JSON.parse((data.content?.[0]?.text || "{}").replace(/```json|```/g, "").trim());
       setDados(parsed);
       setEtapa("revisao");
-    } catch { setErro("Erro ao extrair dados. Verifique o texto e tente novamente."); }
+    } catch (e) { setErro("Erro ao extrair dados" + (e?.message && !(e instanceof SyntaxError) ? ` (${e.message})` : "") + ". Verifique o texto e tente novamente."); }
     finally { setCarregando(false); }
   }
 
