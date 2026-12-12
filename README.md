@@ -35,13 +35,15 @@ A aba **🔄 Converter** faz as conversões do dia a dia:
 - **PDF → JPG**: cada página vira uma imagem (100, 200 ou 300 dpi); com várias páginas,
   baixa um `.zip`.
 - **Word → PDF**: gera o PDF de arquivos `.docx` no servidor (`api/pdf.js`), o mesmo
-  motor do "Baixar PDF" do gerador de documentos.
-- **PDF → Word**: monta um `.docx` com o texto, negrito, itálico, tamanhos, alinhamento
-  e recuos do PDF. Páginas escaneadas (só imagem) são lidas pela IA (`api/transcrever.js`),
-  se a opção estiver marcada.
+  motor do "Baixar PDF" do gerador de documentos, com as imagens do documento (no
+  cabeçalho, no texto ou flutuantes). Fotos pesadas são reduzidas a 300 dpi antes do envio,
+  para caber no limite de 4,5 MB da Vercel.
+- **PDF → Word**: por padrão, cada página entra no `.docx` como imagem, idêntica ao PDF
+  (timbre, carimbos, assinaturas). A opção "Texto editável" monta o texto com negrito,
+  itálico, tamanhos, alinhamento e recuos; páginas escaneadas entram como imagem.
 
-JPG ↔ PDF e PDF → Word (com texto) acontecem no navegador, sem enviar o arquivo ao
-servidor. Código: `src/Conversor.jsx` e `src/conversoes.js`.
+Nenhuma conversão usa IA. JPG ↔ PDF e PDF → Word acontecem no navegador, sem enviar o
+arquivo ao servidor. Código: `src/Conversor.jsx` e `src/conversoes.js`.
 
 ## Editor de Texto
 

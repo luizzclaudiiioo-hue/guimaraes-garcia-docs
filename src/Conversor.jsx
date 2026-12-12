@@ -10,7 +10,7 @@ const MODOS = [
   { id: "img-pdf", de: "JPG", para: "PDF", icone: "🖼️", titulo: "Imagem → PDF", desc: "Junta fotos e prints (JPG, PNG) num PDF, uma imagem por página.", aceita: "image/*", varios: true },
   { id: "pdf-img", de: "PDF", para: "JPG", icone: "📸", titulo: "PDF → JPG", desc: "Cada página do PDF vira uma imagem JPG.", aceita: ".pdf,application/pdf", varios: true },
   { id: "word-pdf", de: "Word", para: "PDF", icone: "📑", titulo: "Word → PDF", desc: "Gera o PDF de arquivos .docx, pronto para protocolar.", aceita: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", varios: true },
-  { id: "pdf-word", de: "PDF", para: "Word", icone: "📄", titulo: "PDF → Word", desc: "Transforma o PDF em .docx editável. Páginas escaneadas são lidas por IA.", aceita: ".pdf,application/pdf", varios: true },
+  { id: "pdf-word", de: "PDF", para: "Word", icone: "📄", titulo: "PDF → Word", desc: "Transforma o PDF em arquivo Word (.docx), com as páginas iguais às do original.", aceita: ".pdf,application/pdf", varios: true },
 ];
 
 const sLabel = { display: "block", fontSize: 11, color: "#555555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
@@ -36,7 +36,7 @@ export default function Conversor() {
   const [paginaImg, setPaginaImg] = useState("a4");
   const [umPdf, setUmPdf] = useState(true);
   const [dpi, setDpi] = useState(200);
-  const [usarIA, setUsarIA] = useState(true);
+  const [modoWord, setModoWord] = useState("original");
   const entrada = useRef(null);
   const m = MODOS.find((x) => x.id === modo);
 
@@ -106,7 +106,7 @@ export default function Conversor() {
       } else if (modo === "pdf-word") {
         for (const f of fs) {
           try {
-            const { blob, avisos: av } = await pdfParaWord(f, { usarIA, aoProgredir: (t) => setProgresso(`${f.name}: ${t}`) });
+            const { blob, avisos: av } = await pdfParaWord(f, { modo: modoWord, aoProgredir: (t) => setProgresso(`${f.name}: ${t}`) });
             const nome = `${nomeBase(f.name)}.docx`;
             baixar(blob, nome);
             ok.push(nome);
@@ -192,7 +192,12 @@ export default function Conversor() {
           </label>
         )}
         {modo === "pdf-word" && (
-          <label style={sOpcao}><input type="checkbox" checked={usarIA} onChange={(e) => setUsarIA(e.target.checked)} /> Ler páginas escaneadas com IA</label>
+          <label style={sOpcao}>Resultado:
+            <select value={modoWord} onChange={(e) => setModoWord(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
+              <option value="original">Igual ao original (páginas como imagem)</option>
+              <option value="texto">Texto editável</option>
+            </select>
+          </label>
         )}
       </div>
 
@@ -221,7 +226,9 @@ export default function Conversor() {
         {modo === "word-pdf"
           ? "O PDF é montado a partir do Word e pode ter pequenas diferenças de fonte e quebra de página. Para documentos com número de página no rodapé, abra o arquivo na aba 📝 Texto e use Exportar PDF."
           : modo === "pdf-word"
-            ? "O Word sai com o texto, negrito, itálico, alinhamento e tamanhos do PDF; imagens, logotipos e tabelas complexas não vêm. Confira antes de usar."
+            ? (modoWord === "original"
+              ? "Cada página do PDF entra no Word exatamente como é, com timbre, carimbos, assinaturas e imagens. O texto não fica editável. A conversão é feita no seu navegador."
+              : "O Word sai com o texto, negrito, itálico, alinhamento e tamanhos do PDF, para editar; imagens e logotipos não vêm, e páginas escaneadas entram como imagem. Confira antes de usar.")
             : "A conversão é feita no seu navegador: os arquivos não são enviados ao servidor."}
       </p>
     </div>

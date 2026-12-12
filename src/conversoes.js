@@ -1,6 +1,6 @@
 // Conversões de arquivo do Conversor: imagem → PDF, PDF → JPG e PDF → Word, feitas no
 // navegador (o arquivo não sai do computador). Word → PDF usa o gerador de PDF do servidor
-// (docxParaPdf, em PreviaDocumento.jsx); PDF escaneado → Word usa a IA (api/transcrever.js).
+// (docxParaPdf, em PreviaDocumento.jsx). Nenhuma conversão usa IA.
 
 // Carregados só quando usados, para não pesar a abertura do app.
 async function pdfjs() {
@@ -292,48 +292,71 @@ function lib_transform(m1, m2) {
   ];
 }
 
-// Página escaneada: imagem reduzida para a IA ler (o envio tem limite de tamanho).
-async function lerComIA(pag) {
-  const base = pag.getViewport({ scale: 1 });
-  const escala = Math.min(2.5, 1800 / Math.max(base.width, base.height));
-  const canvas = await desenharPagina(pag, escala);
-  let qual = 0.85, blob = await canvasParaBlob(canvas, "image/jpeg", qual);
-  while (blob.size > 2.8e6 && qual > 0.4) { qual -= 0.15; blob = await canvasParaBlob(canvas, "image/jpeg", qual); }
-  const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = erro; fr.readAsDataURL(blob); });
-  const r = await fetch("/api/transcrever", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imagem: b64 }) });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j) throw new Error(j?.error || (r.status === 404 || !j ? "leitura por IA indisponível aqui" : `erro ${r.status}`));
-  return (j.paragrafos || []).map((p) => ({ alinhamento: p.alinhamento, trechos: (p.trechos || []).map((t) => ({ texto: t.texto, negrito: t.negrito, italico: t.italico, sublinhado: t.sublinhado })) }));
+// Página inteira como imagem (200 dpi), para o Word ficar idêntico ao PDF.
+async function imagemDaPagina(pag) {
+  const canvas = await desenharPagina(pag, 200 / 72);
+  return new Uint8Array(await (await canvasParaBlob(canvas, "image/jpeg", 0.85)).arrayBuffer());
+}
+
+// Seção do Word com a página do PDF como figura, sem margens, no tamanho exato da folha.
+function secaoImagem(D, imagem, largura, altura) {
+  const paisagem = largura > altura;
+  const [w, h] = paisagem ? [altura, largura] : [largura, altura];
+  const px = (pt) => (pt * 96) / 72;
+  return {
+    properties: {
+      page: {
+        size: { width: Math.round(w * 20), height: Math.round(h * 20), orientation: paisagem ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT },
+        margin: { top: 0, bottom: 0, left: 0, right: 0, header: 0, footer: 0 },
+      },
+    },
+    // Figura "atrás do texto", presa ao canto da folha: ocupa a página inteira sem empurrar
+    // nada para a página seguinte (uma figura comum do tamanho da folha some ou sobra página).
+    children: [new D.Paragraph({
+      spacing: { before: 0, after: 0, line: 240 },
+      children: [new D.ImageRun({
+        type: "jpg", data: imagem,
+        transformation: { width: Math.round(px(largura)), height: Math.round(px(altura)) },
+        floating: {
+          horizontalPosition: { relative: D.HorizontalPositionRelativeFrom.PAGE, offset: 0 },
+          verticalPosition: { relative: D.VerticalPositionRelativeFrom.PAGE, offset: 0 },
+          behindDocument: true, allowOverlap: true, lockAnchor: true,
+          wrap: { type: D.TextWrappingType.NONE },
+        },
+      })],
+    })],
+  };
 }
 
 const CM_PT = 72 / 2.54;
 const limitar = (v, min, max) => Math.min(max, Math.max(min, v));
 
-// Devolve { blob, avisos }. Páginas sem texto (escaneadas) são lidas pela IA quando usarIA.
-export async function pdfParaWord(arquivo, { usarIA = true, aoProgredir } = {}) {
+// Devolve { blob, avisos }. modo "original": cada página entra como imagem, idêntica ao PDF.
+// modo "texto": o texto vira editável; páginas escaneadas entram como imagem.
+export async function pdfParaWord(arquivo, { modo = "original", aoProgredir } = {}) {
   const D = await import("docx");
   const doc = await abrirPdf(arquivo);
   const avisos = [];
   const paginas = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
-      aoProgredir?.(`Lendo a página ${n} de ${doc.numPages}…`);
       const pag = await doc.getPage(n);
-      const info = await paragrafosDaPagina(pag);
-      if (info.semTexto) {
-        if (usarIA) {
-          aoProgredir?.(`Página ${n} de ${doc.numPages} é escaneada: lendo com IA…`);
-          info.paragrafos = await lerComIA(pag);
-          info.ia = true;
-        } else avisos.push(`A página ${n} é escaneada (só imagem) e ficou em branco.`);
+      if (modo === "original") {
+        aoProgredir?.(`Página ${n} de ${doc.numPages}…`);
+        const vp = pag.getViewport({ scale: 1 });
+        paginas.push({ imagem: await imagemDaPagina(pag), largura: vp.width, altura: vp.height, paragrafos: [] });
+      } else {
+        aoProgredir?.(`Lendo a página ${n} de ${doc.numPages}…`);
+        const info = await paragrafosDaPagina(pag);
+        if (info.semTexto) info.imagem = await imagemDaPagina(pag);
+        paginas.push(info);
       }
-      paginas.push(info);
       pag.cleanup();
     }
   } finally {
     doc.fechar();
   }
-  if (paginas.some((p) => p.ia)) avisos.push(`Página(s) ${paginas.map((p, i) => (p.ia ? i + 1 : null)).filter(Boolean).join(", ")} lida(s) pela IA: confira o texto com o original.`);
+  if (modo === "texto" && paginas.some((p) => p.imagem)) avisos.push(`Página(s) ${paginas.map((p, i) => (p.imagem ? i + 1 : null)).filter(Boolean).join(", ")} escaneada(s): entrou como imagem, igual ao original.`);
 
   // Tamanho de letra e fonte mais comuns viram o padrão do documento.
   const todos = paginas.flatMap((p) => p.paragrafos.flatMap((q) => q.trechos));
@@ -354,6 +377,7 @@ export async function pdfParaWord(arquivo, { usarIA = true, aoProgredir } = {}) 
   const ALIN = { left: D.AlignmentType.LEFT, center: D.AlignmentType.CENTER, right: D.AlignmentType.RIGHT, justify: D.AlignmentType.JUSTIFIED };
   const tw = (pt) => Math.round(pt * 20);
   const secoes = paginas.map((p) => {
+    if (p.imagem) return secaoImagem(D, p.imagem, p.largura, p.altura);
     const paisagem = p.largura > p.altura;
     const [w, h] = paisagem ? [p.altura, p.largura] : [p.largura, p.altura];
     const m = margemDoc;
