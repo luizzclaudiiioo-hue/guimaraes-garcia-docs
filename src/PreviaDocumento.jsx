@@ -62,6 +62,8 @@ async function acertarDocx(container) {
     const recuos = {};
     css.replace(/p\.(docx-num-[\w-]+) \{[^}]*text-indent:\s*-([\d.]+pt)/g, (_, cls, rec) => { recuos[cls] = rec; return ""; });
     css = css.replace(/p\.(docx-num-[\w-]+):before \{/g, (m, cls) => (recuos[cls] ? `${m} display: inline-block; min-width: ${recuos[cls]}; text-indent: 0;` : m));
+    // O docx-preview liga a hifenização automática; o Word só hifeniza se o documento pedir.
+    css = css.replace(/hyphens:\s*auto/g, "hyphens: manual");
     st.textContent = multiplo(css);
   }
   for (const el of container.querySelectorAll("[style*='line-height']")) el.setAttribute("style", multiplo(el.getAttribute("style")));
