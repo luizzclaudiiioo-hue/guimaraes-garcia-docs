@@ -1,4 +1,4 @@
-import { calcularPrazo, dataBR, diaSemana, diasCorridosAte, diasUteisAte } from "./prazos.js";
+import { calcularPrazo, dataBR, diaSemana, faltaPara } from "./prazos.js";
 import { GRUPOS, PECAS, pecaPorId } from "./pecas.js";
 
 const GOLD = "#9a6e1e";
@@ -12,7 +12,7 @@ export function situacao(falta, corridos = false) {
   return { cor: "#2f5a2f", fundo: "rgba(74,122,74,0.12)", texto: `faltam ${falta} ${un(falta)}` };
 }
 
-export const faltaPara = (r, extras) => (r.corridos ? diasCorridosAte(r.vencimento) : diasUteisAte(r.vencimento, { extras }));
+export { faltaPara } from "./prazos.js";
 // Lista de peças agrupada (CPC, Juizado Cível, CPP, Juizado Criminal), para os <select>.
 export function OpcoesPecas() {
   return GRUPOS.map((g) => (

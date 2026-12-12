@@ -1,6 +1,8 @@
 import { useState, useEffect, lazy, Suspense } from "react";
 import PreviaDocumento from "./PreviaDocumento.jsx";
 import KitPronto from "./KitPronto.jsx";
+import Inicio from "./Inicio.jsx";
+import { DadosProvider, useDados } from "./dados.jsx";
 import logo from "./assets/logo.png";
 import { calcularParcela, cronograma, formatarData, formatarMoeda, moedaBR, numeroBR } from "./parcelas.js";
 
@@ -111,9 +113,96 @@ function SecTitle({ children }) {
   );
 }
 
+const TITULOS = { prazos: "⏱ Prazos", publicacoes: "📰 Publicações", documentos: "📄 Documentos", conversor: "🔄 PDF e conversões" };
+
+const MENU = [
+  { id: "inicio", icone: "🏠", nome: "Início" },
+  { sec: "Processos" },
+  { id: "prazos", icone: "⏱", nome: "Prazos" },
+  { id: "publicacoes", icone: "📰", nome: "Publicações" },
+  { sec: "Clientes" },
+  { id: "kit", icone: "📦", nome: "Kit do cliente" },
+  { id: "documentos", icone: "📄", nome: "Documentos" },
+  { sec: "Ferramentas" },
+  { id: "texto", icone: "📝", nome: "Texto" },
+  { id: "conversor", icone: "🔄", nome: "PDF e conversões" },
+];
+// No celular: quatro botões e "Mais" com o resto.
+const BARRA = ["inicio", "prazos", "publicacoes", "documentos"];
+
+const CSS_LAYOUT = `
+  body { margin: 0; background: #d4dbd4; }
+  .lay { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; font-family: Georgia, serif; color: #2a2a2a; background: #d4dbd4; }
+  .lay-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
+  .lay-side img { width: 100%; display: block; margin: 0 0 18px; }
+  .lay-item { display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 9px 12px; margin-bottom: 3px; border: none; border-radius: 20px; background: transparent; color: #9a6e1e; font-size: 14px; font-family: sans-serif; cursor: pointer; text-align: left; }
+  .lay-item:hover { background: rgba(154,110,30,0.10); }
+  .lay-item.on { background: #9a6e1e; color: #fff; }
+  .lay-sec { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #888; padding: 14px 12px 4px; font-family: sans-serif; }
+  .lay-badge { background: #8a3a1a; color: #fff; border-radius: 9px; font-size: 11px; padding: 1px 7px; }
+  .lay-item.on .lay-badge { background: #fff; color: #9a6e1e; }
+  .lay-main { padding: 24px 28px; min-width: 0; }
+  .lay-topo { display: none; }
+  .lay-titulo { font-family: Georgia, serif; font-weight: normal; color: #5a4410; font-size: 22px; margin: 0 0 14px; }
+  .lay-barra { display: none; }
+  .ini-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; align-items: start; }
+  @supports (-webkit-touch-callout: none) { .pz-in { font-size: 16px !important; } }
+  @media (max-width: 760px) {
+    .lay { grid-template-columns: 1fr; }
+    .lay-side { display: none; }
+    .lay-main { padding: 0 12px 84px; }
+    .lay-topo { display: block; margin: 0 -12px 14px; padding: 10px 12px; background: #eceee9; border-bottom: 1px solid rgba(154,110,30,0.2); }
+    .lay-topo img { display: block; max-width: 300px; width: 90%; margin: 0 auto; }
+    .lay-barra { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #eceee9; border-top: 1px solid rgba(154,110,30,0.3); padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); }
+    .lay-barra button { flex: 1; background: none; border: none; color: #9a6e1e; font-size: 11px; font-family: sans-serif; padding: 2px 0; position: relative; cursor: pointer; }
+    .lay-barra button span.ic { display: block; font-size: 19px; line-height: 1.3; }
+    .lay-barra button.on { font-weight: bold; color: #6a4a10; }
+    .lay-barra .lay-badge { position: absolute; top: -2px; left: 54%; font-size: 10px; padding: 0 5px; }
+    .lay-mais { position: fixed; right: 8px; bottom: 64px; z-index: 51; background: #fff; border: 1px solid rgba(154,110,30,0.3); border-radius: 12px; padding: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); }
+  }
+`;
+
+// Menu lateral (computador) e barra de botões embaixo (celular).
+function Navegacao({ aba, irPara }) {
+  const { comPrazo, lista, lidas } = useDados();
+  const [mais, setMais] = useState(false);
+  const urgentes = comPrazo.filter(({ p, pz }) => !lidas[p.id] && pz.vencimento && pz.falta >= 0 && pz.falta <= 3).length;
+  const naoLidas = (lista || []).filter((p) => !lidas[p.id] && !p.cancelada).length;
+  const badge = { prazos: urgentes, publicacoes: naoLidas };
+  const ativo = (id) => aba === id || (id === "documentos" && aba === "documentos");
+  const ir = (id) => { setMais(false); irPara(id); };
+  return (
+    <>
+      <aside className="lay-side">
+        <img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" />
+        {MENU.map((m, i) => m.sec
+          ? <div key={i} className="lay-sec">{m.sec}</div>
+          : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)}>
+              <span>{m.icone} {m.nome}</span>{badge[m.id] > 0 && <span className="lay-badge">{badge[m.id]}</span>}
+            </button>)}
+      </aside>
+      <nav className="lay-barra">
+        {BARRA.map((id) => { const m = MENU.find((x) => x.id === id); return (
+          <button key={id} className={ativo(id) ? "on" : ""} onClick={() => ir(id)}>
+            <span className="ic">{m.icone}</span>{m.nome}{badge[id] > 0 && <span className="lay-badge">{badge[id]}</span>}
+          </button>); })}
+        <button className={["kit", "texto", "conversor"].includes(aba) || mais ? "on" : ""} onClick={() => setMais(!mais)}><span className="ic">☰</span>Mais</button>
+      </nav>
+      {mais && (
+        <div className="lay-mais">
+          {MENU.filter((m) => m.id && !BARRA.includes(m.id)).map((m) => (
+            <button key={m.id} className="lay-item" onClick={() => ir(m.id)}>{m.icone} {m.nome}</button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function App() {
   const [autenticado, setAutenticado] = useState(false);
-  const [aba, setAba] = useState("documentos");
+  const [aba, setAba] = useState("inicio");
+  const [conversorModo, setConversorModo] = useState("img-pdf");
   const [senha, setSenha] = useState("");
   const [erroSenha, setErroSenha] = useState(false);
   const [tipo, setTipo] = useState(null);
@@ -296,6 +385,22 @@ export default function App() {
     setEtapa("tipo");
   }
 
+  // Navegação pelo menu lateral (ou pela barra de baixo, no celular).
+  function irPara(id) {
+    if (id === "kit") { setAba("documentos"); if (etapa === "tipo" || etapa === "kit") setEtapa("kit"); }
+    else if (id === "documentos") { setAba("documentos"); if (etapa === "kit") setEtapa("tipo"); }
+    else setAba(id);
+    window.scrollTo(0, 0);
+  }
+  function abrirDocumento(id) {
+    if (id === "kit" || id === "outros") return irPara(id === "kit" ? "kit" : "documentos");
+    setAba("documentos"); escolherTipo(id); window.scrollTo(0, 0);
+  }
+  function abrirFerramenta(id) {
+    if (id === "texto") return irPara("texto");
+    setConversorModo(id); setAba("conversor"); window.scrollTo(0, 0);
+  }
+
   const camposCliente = [
     { key: "nome", label: "Nome completo", full: true },
     { key: "estado_civil", label: "Estado civil" }, { key: "profissao", label: "Profissão" },
@@ -317,32 +422,33 @@ export default function App() {
   const etapaIdx = kit ? ({ kit: 0, input: 1, revisao: 2, financeiro: 3, extras: precisaFin ? 4 : 3, gerando: passosKit.length - 2, pronto: passosKit.length - 1 }[etapa] ?? 0) : tipo === "habilitacao" ? ({ tipo: 0, extras: 1, gerando: 1, pronto: 2 }[etapa] ?? 0) : { tipo: 0, input: 1, revisao: 2, financeiro: 3, extras: 3, gerando: tipoTemFinanceiro ? 3 : tipoTemDadosEspeciais ? 3 : 2, pronto: tipoTemFinanceiro ? 4 : tipoTemDadosEspeciais ? 4 : 3 }[etapa] ?? 0;
 
   return (
-    <>
-    <div style={{ minHeight: "100vh", background: "#d4dbd4", fontFamily: "Georgia, serif", color: "#2a2a2a", padding: "20px 12px" }}>
-      <div style={{ maxWidth: aba === "texto" ? 1480 : 700, margin: "0 auto" }}>
+    <DadosProvider>
+    <style>{CSS_LAYOUT}</style>
+    <div className="lay">
+      <Navegacao aba={aba} irPara={irPara} />
+      <main className="lay-main">
+      <div className="lay-topo"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" /></div>
+      <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto" }}>
 
-        <div style={{ textAlign: "center", marginBottom: 28 }}>
-          <img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" style={{ maxWidth: "480px", width: "95%", display: "block", margin: "0 auto" }} />
-        </div>
+        {TITULOS[aba] && <h1 className="lay-titulo">{TITULOS[aba]}</h1>}
 
-        <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
-          {[{ id: "documentos", label: "📄 Documentos" }, { id: "publicacoes", label: "📰 Publicações" }, { id: "texto", label: "📝 Texto" }, { id: "conversor", label: "🔄 Converter" }].map((t) => (
-            <button key={t.id} onClick={() => setAba(t.id)}
-              style={{ padding: "8px 20px", borderRadius: 20, border: aba === t.id ? "none" : "1px solid rgba(154,110,30,0.4)", background: aba === t.id ? GOLD : "transparent", color: aba === t.id ? "#fff" : GOLD, fontSize: 13, fontFamily: "sans-serif", fontWeight: 500, cursor: "pointer", letterSpacing: 0.5 }}>
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {aba === "inicio" && <Inicio irPara={irPara} abrirDocumento={abrirDocumento} abrirFerramenta={abrirFerramenta} />}
+
+        {aba === "prazos" && (
+          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "20px 18px", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+            <Suspense fallback={carregandoAba}><Publicacoes modo="prazos" onIrPara={irPara} /></Suspense>
+          </div>
+        )}
 
         {aba === "publicacoes" && (
           <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
-            <Suspense fallback={carregandoAba}><Publicacoes /></Suspense>
+            <Suspense fallback={carregandoAba}><Publicacoes modo="publicacoes" onIrPara={irPara} onAbrirCalculadora={() => irPara("prazos")} /></Suspense>
           </div>
         )}
 
         {aba === "conversor" && (
           <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
-            <Suspense fallback={carregandoAba}><Conversor /></Suspense>
+            <Suspense fallback={carregandoAba}><Conversor key={conversorModo} modoInicial={conversorModo} /></Suspense>
           </div>
         )}
 
@@ -598,7 +704,8 @@ export default function App() {
           Os dados são processados de forma segura e não são armazenados.
         </p>
       </div>
+      </main>
     </div>
-    </>
+    </DadosProvider>
   );
 }
