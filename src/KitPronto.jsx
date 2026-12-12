@@ -1,4 +1,4 @@
-// Resultado do "Kit do cliente": vários documentos gerados com os mesmos dados.
+// Resultado de "Vários documentos de uma vez": vários documentos gerados com os mesmos dados.
 import { useRef, useState } from "react";
 import PreviaDocumento, { docxParaPdf } from "./PreviaDocumento.jsx";
 import { baixar } from "./arquivoLocal.js";
@@ -68,7 +68,7 @@ export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoClie
   return (
     <div style={{ fontFamily: "sans-serif" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 8 }}>
-        <span style={{ fontSize: 11, color: "#555555", letterSpacing: 1, textTransform: "uppercase" }}>Kit do cliente — {cliente}</span>
+        <span style={{ fontSize: 11, color: "#555555", letterSpacing: 1, textTransform: "uppercase" }}>Documentos de {cliente}</span>
         <button onClick={onVoltar} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13 }}>← Corrigir dados</button>
       </div>
 

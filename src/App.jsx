@@ -121,7 +121,6 @@ const MENU = [
   { id: "prazos", icone: "⏱", nome: "Prazos" },
   { id: "publicacoes", icone: "📰", nome: "Publicações" },
   { sec: "Clientes" },
-  { id: "kit", icone: "📦", nome: "Kit do cliente" },
   { id: "documentos", icone: "📄", nome: "Documentos" },
   { sec: "Ferramentas" },
   { id: "texto", icone: "📝", nome: "Texto" },
@@ -501,18 +500,9 @@ export default function App() {
                   <button onClick={resetar} style={{ background: "none", border: "none", padding: 0, color: GOLD, cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>trocar de cliente</button>
                 </div>
               )}
-              <button onClick={() => setEtapa("kit")}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", background: "linear-gradient(135deg, rgba(154,110,30,0.14), rgba(184,137,31,0.06))", border: `1px solid ${GOLD}`, borderRadius: 14, padding: "16px 18px", cursor: "pointer", marginBottom: 18, color: "#2a2a2a", fontFamily: "Georgia, serif" }}>
-                <span style={{ fontSize: 34 }}>📦</span>
-                <span>
-                  <span style={{ display: "block", fontSize: 16, fontWeight: "bold", color: GOLD }}>Kit do cliente</span>
-                  <span style={{ display: "block", fontSize: 12, color: "#555555", fontFamily: "sans-serif", lineHeight: 1.5, marginTop: 3 }}>Vários documentos de uma vez com os mesmos dados (ex.: procuração, contrato e justiça gratuita).</span>
-                </span>
-              </button>
-              <p style={{ textAlign: "center", color: "#555555", fontFamily: "sans-serif", fontSize: 14, marginTop: 0, marginBottom: 20 }}>Ou escolha um documento:</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-                {DOCUMENTOS.map((op) => (
-                  <button key={op.id} onClick={() => escolherTipo(op.id)}
+                {[...DOCUMENTOS, { id: "kit", icon: "🗂️", title: "Vários documentos de uma vez", desc: "Marque os documentos (ex.: procuração, contrato e justiça gratuita) e preencha os dados do cliente uma vez só." }].map((op) => (
+                  <button key={op.id} onClick={() => (op.id === "kit" ? setEtapa("kit") : escolherTipo(op.id))}
                     style={{ background: "rgba(255,255,255,0.7)", border: "1px solid rgba(90,122,90,0.25)", borderRadius: 14, padding: "24px 16px", cursor: "pointer", textAlign: "center", color: "#2a2a2a", fontFamily: "Georgia, serif" }}
                     onMouseEnter={e => e.currentTarget.style.borderColor = GOLD}
                     onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(201,168,76,0.25)"}>
@@ -528,7 +518,7 @@ export default function App() {
           {etapa === "kit" && (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <label style={{ ...sLabel, margin: 0 }}>Quais documentos entram no kit?</label>
+                <label style={{ ...sLabel, margin: 0 }}>Quais documentos você quer gerar?</label>
                 <button onClick={() => setEtapa("tipo")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
