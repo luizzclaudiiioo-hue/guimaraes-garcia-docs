@@ -110,6 +110,10 @@ const CSS_FONTES = [["Arial Narrow", "ArialNarrow"], ["Arial Nova Cond", "ArialN
 function local(n) { return `local("${n}")`; }
 
 const FONTE_UI = "'Segoe UI', system-ui, -apple-system, sans-serif";
+// Tamanho único dos textos da faixa (botões, listas e menus), como no Word.
+const TAM_UI = 12.5;
+// Botões, listas e campos da interface herdam a fonte da interface (o navegador usaria a dele).
+const CSS_UI = `.ed-ui button, .ed-ui select, .ed-ui input, .ed-ui textarea, .ed-ui label { font-family: inherit; }`;
 const COR_TITULO = "#8a6a2c"; // dourado do app, em tom mais leve
 const COR_ABAS = "#ece6d8";
 const COR_FAIXA = "#f8f5ee";
@@ -204,7 +208,7 @@ function Grupo({ titulo, children, abrir, dica, flexivel }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #ddd6c6", padding: "0 8px", margin: "0 0 2px", position: "relative", ...(flexivel ? { flex: "1 1 150px", minWidth: 0, maxWidth: 420 } : { flexShrink: 0 }) }}>
       <div style={{ display: "flex", gap: 4, alignItems: "flex-start", flex: 1 }}>{children}</div>
-      <div style={{ fontSize: 11, color: "#7a7468", textAlign: "center", paddingTop: 3, whiteSpace: "nowrap", paddingRight: abrir ? 12 : 0 }}>{titulo}</div>
+      <div style={{ fontSize: 11.5, color: "#7a7468", textAlign: "center", paddingTop: 3, whiteSpace: "nowrap", paddingRight: abrir ? 12 : 0 }}>{titulo}</div>
       {abrir && (
         <button onClick={abrir} title={dica || `Mais opções de ${titulo}`} aria-label={dica || `Mais opções de ${titulo}`}
           style={{ position: "absolute", right: 1, bottom: 1, width: 15, height: 15, border: 0, background: "none", cursor: "pointer", padding: 0, borderRadius: 2 }}
@@ -221,8 +225,8 @@ function Btn({ icone, rotulo, grande, ativo, onClick, title }) {
   const [sobre, setSobre] = useState(false);
   const fundo = ativo ? "#f0e2c2" : sobre ? "#efe8d8" : "transparent";
   const estilo = grande
-    ? { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 2, minWidth: 54, maxWidth: 84, height: 66, padding: "4px 4px", fontSize: 12, lineHeight: 1.15 }
-    : { display: "flex", alignItems: "center", gap: 5, height: 26, minWidth: 26, padding: "0 6px", fontSize: 13 };
+    ? { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 2, minWidth: 54, maxWidth: 84, height: 66, padding: "4px 4px", fontSize: TAM_UI, lineHeight: 1.15 }
+    : { display: "flex", alignItems: "center", gap: 5, height: 26, minWidth: 26, padding: "0 6px", fontSize: TAM_UI };
   return (
     <button onClick={onClick} title={title || (typeof rotulo === "string" ? rotulo : undefined)} onMouseEnter={() => setSobre(true)} onMouseLeave={() => setSobre(false)}
       style={{ ...estilo, background: fundo, border: `1px solid ${ativo ? "#d8bf86" : sobre ? "#e2d8c2" : "transparent"}`, borderRadius: 3, cursor: "pointer", color: "#2a2a2a", fontFamily: FONTE_UI, justifyContent: grande ? "flex-start" : "center", textAlign: "center" }}>
@@ -242,7 +246,7 @@ function ListaSuspensa({ itens, fechar, topo, largMin = 220 }) {
     return (
       <button key={i} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); f(); }}
         onMouseEnter={(e) => { e.currentTarget.style.background = "#f4eee2"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
-        style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
+        style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: TAM_UI, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
     );
   });
   return (
@@ -400,8 +404,8 @@ function ContagemPalavras({ editor, paginas, fechar }) {
   );
 }
 
-const sBotao = (ativo) => ({ minWidth: 32, height: 30, padding: "0 8px", border: "1px solid rgba(0,0,0,0.12)", borderRadius: 6, background: ativo ? "rgba(154,110,30,0.2)" : "#fff", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", color: "#2a2a2a", whiteSpace: "nowrap" });
-const sSelect = { height: 30, border: "1px solid rgba(0,0,0,0.12)", borderRadius: 6, background: "#fff", fontSize: 13, fontFamily: "sans-serif", padding: "0 4px" };
+const sBotao = (ativo) => ({ minWidth: 32, height: 30, padding: "0 8px", border: "1px solid rgba(0,0,0,0.12)", borderRadius: 6, background: ativo ? "rgba(154,110,30,0.2)" : "#fff", cursor: "pointer", fontSize: 13, fontFamily: FONTE_UI, color: "#2a2a2a", whiteSpace: "nowrap" });
+const sSelect = { height: 30, border: "1px solid rgba(0,0,0,0.12)", borderRadius: 6, background: "#fff", fontSize: 12.5, fontFamily: FONTE_UI, padding: "0 4px" };
 const sSep = { width: 1, height: 22, background: "rgba(0,0,0,0.15)", margin: "0 4px" };
 const sCampo = { ...sSelect, padding: "0 8px" };
 
@@ -2393,9 +2397,9 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
   const textoNumero = numeroDaPagina(separarPaginas ? totalPag : 1);
 
   return (
-    <div style={{ fontFamily: FONTE_UI, borderRadius: 10, boxShadow: "0 2px 14px rgba(0,0,0,0.18)" }} onKeyDown={teclas}>
+    <div className="ed-ui" style={{ fontFamily: FONTE_UI, fontSize: TAM_UI, borderRadius: 10, boxShadow: "0 2px 14px rgba(0,0,0,0.18)" }} onKeyDown={teclas}>
       <style ref={estiloPagRef} />
-      <style>{CSS_FONTES + CSS_SUBSTITUTAS + CSS_PAGINA + CSS_LISTAS + cssDoc + CSS_TELA + cssSecoes + cssRevisao + (mostrarGrade ? "" : ".ed-texto td, .ed-texto th { outline: none; }")}</style>
+      <style>{CSS_UI + CSS_FONTES + CSS_SUBSTITUTAS + CSS_PAGINA + CSS_LISTAS + cssDoc + CSS_TELA + cssSecoes + cssRevisao + (mostrarGrade ? "" : ".ed-texto td, .ed-texto th { outline: none; }")}</style>
       <input ref={arquivo} type="file" accept=".docx,.txt,.md,.html,.htm" onChange={abrirArquivo} style={{ display: "none" }} />
       <input ref={arquivoImg} type="file" accept="image/png,image/jpeg,image/gif,image/bmp" onChange={inserirImagem} style={{ display: "none" }} />
 
@@ -2506,13 +2510,13 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
                 <Btn icone="@limpar" onClick={() => cmd("removeFormat")} title="Limpar Toda a Formatação" />
               </div>
               <div style={sLinha}>
-                <Btn icone={<b style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
-                <Btn icone={<i style={{ fontFamily: "Georgia, serif" }}>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
-                <Dividido icone={<u style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" tituloSeta="Tipo de sublinhado" largMin={190} itens={[
+                <Btn icone={<b style={{ fontFamily: FONTE_UI }}>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
+                <Btn icone={<i style={{ fontFamily: FONTE_UI }}>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
+                <Dividido icone={<u style={{ fontFamily: FONTE_UI }}>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" tituloSeta="Tipo de sublinhado" largMin={190} itens={[
                   ...[["simples", "solid"], ["duplo", "double"], ["pontilhado", "dotted"], ["tracejado", "dashed"], ["ondulado", "wavy"]].map(([t, css]) => [<span style={{ display: "inline-block", width: 150, height: 12, borderBottom: css === "wavy" || css === "double" ? 0 : `2px ${css} #333`, textDecoration: css === "wavy" || css === "double" ? `underline ${css} #333` : "none", textDecorationThickness: 1.5, color: "transparent" }}>{css === "wavy" || css === "double" ? " ".repeat(40) : ""}</span>, () => efeitoFonte({ sublinhado: t })]),
                   null, ["Mais Sublinhados…", abrirFonte],
                 ]} />
-                <Btn icone={<s style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 13 }}>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
+                <Btn icone={<s style={{ fontFamily: FONTE_UI, fontSize: 13 }}>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
                 <Btn icone={<span style={{ fontSize: 13 }}>x<sub style={{ fontSize: 9, color: GOLD }}>2</sub></span>} ativo={estado.subscript} onClick={() => cmd("subscript")} title="Subscrito" />
                 <Btn icone={<span style={{ fontSize: 13 }}>x<sup style={{ fontSize: 9, color: GOLD }}>2</sup></span>} ativo={estado.superscript} onClick={() => cmd("superscript")} title="Sobrescrito" />
                 <span style={sSepFaixa} />
@@ -2528,7 +2532,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
                   null, ["Mais Efeitos…", abrirFonte],
                 ]} />
                 <Dividido icone={<ComCor cor={corRealce}><Icone n="realce" tam={16} /></ComCor>} onClick={() => cmd("hiliteColor", corRealce)} title="Cor de Realce do Texto" itens={paletaRealce({ escolher: (c) => { setCorRealce(c); cmd("hiliteColor", c); }, semCor: () => cmd("hiliteColor", "transparent") })} largMin={0} />
-                <Dividido icone={<ComCor cor={corFonte}><span style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 15, fontWeight: 600, lineHeight: "14px", color: "#2a2a2a" }}>A</span></ComCor>} onClick={() => cmd("foreColor", corFonte)} title="Cor da Fonte" itens={paletaCores({ escolher: (c) => { setCorFonte(c); cmd("foreColor", c); }, semCor: () => cmd("foreColor", "#000000") })} largMin={0} />
+                <Dividido icone={<ComCor cor={corFonte}><span style={{ fontFamily: FONTE_UI, fontSize: 15, fontWeight: 600, lineHeight: "14px", color: "#2a2a2a" }}>A</span></ComCor>} onClick={() => cmd("foreColor", corFonte)} title="Cor da Fonte" itens={paletaCores({ escolher: (c) => { setCorFonte(c); cmd("foreColor", c); }, semCor: () => cmd("foreColor", "#000000") })} largMin={0} />
               </div>
             </div>
           </Grupo>
@@ -2612,7 +2616,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
                     <button key={tag} onClick={() => cmd("formatBlock", tag)} title={`Estilo ${nome}`}
                       style={{ flex: "0 0 47px", width: 47, height: 50, border: `1px solid ${ativo ? GOLD : "#ddd6c6"}`, background: ativo ? "#f3ead6" : "#fff", borderRadius: 3, cursor: "pointer", padding: 3, overflow: "hidden" }}>
                       <div style={{ fontFamily: `'${e.fonte}'`, fontWeight: e.negrito ? "bold" : "normal", fontStyle: e.italico ? "italic" : "normal", fontSize: Math.min(13, e.tamanho), color: e.cor || "#222", lineHeight: 1.1 }}>AaBb</div>
-                      <div style={{ fontSize: 9.5, color: "#555", marginTop: 4, whiteSpace: "nowrap" }}>{nome}</div>
+                      <div style={{ fontSize: 10.5, color: "#555", marginTop: 3, whiteSpace: "nowrap" }}>{nome}</div>
                     </button>
                   );
                 })}
@@ -2701,7 +2705,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
             ]} />
           </Grupo>
           <Grupo titulo="Símbolos">
-            <Menu grande icone={<span style={{ fontFamily: "Georgia, serif", fontSize: 28, lineHeight: "30px", color: "#3a3a3a" }}>Ω</span>} rotulo="Símbolo" title="Inserir símbolo (§, º, ª, travessão, aspas…)" largMin={0} itens={(fechar) => (
+            <Menu grande icone={<span style={{ fontFamily: FONTE_UI, fontSize: 26, lineHeight: "30px", color: "#3a3a3a" }}>Ω</span>} rotulo="Símbolo" title="Inserir símbolo (§, º, ª, travessão, aspas…)" largMin={0} itens={(fechar) => (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 30px)", gap: 3, padding: "4px 8px 6px" }}>
                 {SIMBOLOS.map((c) => <button key={c} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); inserirSimbolo(c); }} title={`Inserir ${c}`}
                   style={{ width: 30, height: 30, border: "1px solid #e0dacb", background: "#fff", borderRadius: 3, cursor: "pointer", fontSize: 15, padding: 0 }}>{c}</button>)}
@@ -2959,7 +2963,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
             ))}
             {mostrarQuebras && !celular && !separarPaginas && quebras.map((y, i) => (
               <div key={i} style={{ position: "absolute", left: `-${m.esq}cm`, right: `-${m.dir}cm`, top: y, borderTop: "1px dashed #c9bfa8", pointerEvents: "none" }}>
-                <span style={{ position: "absolute", right: 4, top: -9, fontSize: 10, color: "#a8987a", background: "#fff", padding: "0 4px", fontFamily: "sans-serif" }}>Página {i + 2}</span>
+                <span style={{ position: "absolute", right: 4, top: -9, fontSize: 10, color: "#a8987a", background: "#fff", padding: "0 4px", fontFamily: FONTE_UI }}>Página {i + 2}</span>
               </div>
             ))}
           </div>
@@ -3147,7 +3151,7 @@ function MenuTabela({ menu, sel, op, fechar }) {
   const td = menu.td;
   const varias = sel && sel.celulas.length > 1;
   const mesclada = td.rowSpan > 1 || td.colSpan > 1;
-  const item = { display: "block", width: "100%", textAlign: "left", padding: "6px 12px", border: 0, background: "none", fontSize: 13, cursor: "pointer", fontFamily: "sans-serif" };
+  const item = { display: "block", width: "100%", textAlign: "left", padding: "6px 12px", border: 0, background: "none", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI };
   const sep = <div style={{ borderTop: "1px solid #eee", margin: "4px 0" }} />;
   const I = ({ children, f, desab }) => (
     <button style={{ ...item, color: desab ? "#bbb" : "#222" }} disabled={desab} onMouseDown={(e) => e.preventDefault()}
@@ -3198,7 +3202,7 @@ function MolduraImagem({ zoom = 1, img, base, redimensionar, posicionar, origina
         {alca("no", { left: -6, top: -6 })}{alca("ne", { right: -6, top: -6 })}
         {alca("so", { left: -6, bottom: -6 })}{alca("sd", { right: -6, bottom: -6 })}
       </div>
-      <div onMouseDown={(e) => e.preventDefault()} style={{ position: "absolute", left: 0, top: y > 40 ? -34 : r.height + 6, display: "flex", gap: 4, pointerEvents: "auto", background: "#fff", padding: 3, borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,0.18)", fontFamily: "sans-serif" }}>
+      <div onMouseDown={(e) => e.preventDefault()} style={{ position: "absolute", left: 0, top: y > 40 ? -34 : r.height + 6, display: "flex", gap: 4, pointerEvents: "auto", background: "#fff", padding: 3, borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,0.18)", fontFamily: FONTE_UI }}>
         <button style={bt(!flutua && !centro)} onClick={() => posicionar("linha")} title="Imagem na linha do texto">Em linha</button>
         <button style={bt(centro && !flutua)} onClick={() => posicionar("centro")} title="Centralizar">Centro</button>
         <button style={bt(flutua === "left")} onClick={() => posicionar("esq")} title="Imagem à esquerda, texto ao redor">◧ Texto ao redor</button>
@@ -3351,7 +3355,7 @@ function Regua({ editor, pagina, area, largCm, m, zoom, versao, blocos, salvar, 
     const rel = x - m.esq;
     const inteiro = Math.abs(rel - Math.round(rel)) < 0.01;
     const meio = Math.abs(Math.abs(rel % 1) - 0.5) < 0.01;
-    if (inteiro && Math.round(rel) !== 0) marcas.push(<span key={q} style={{ position: "absolute", left: `${x}cm`, top: 3, transform: "translateX(-50%)", fontSize: 9, color: "#555", fontFamily: "sans-serif", lineHeight: 1, zIndex: 2, pointerEvents: "none" }}>{Math.abs(Math.round(rel))}</span>);
+    if (inteiro && Math.round(rel) !== 0) marcas.push(<span key={q} style={{ position: "absolute", left: `${x}cm`, top: 3, transform: "translateX(-50%)", fontSize: 9, color: "#555", fontFamily: FONTE_UI, lineHeight: 1, zIndex: 2, pointerEvents: "none" }}>{Math.abs(Math.round(rel))}</span>);
     else if (!inteiro) marcas.push(<span key={q} style={{ position: "absolute", left: `${x}cm`, top: meio ? 6 : 8, height: meio ? 6 : 2, borderLeft: "1px solid #777", zIndex: 2, pointerEvents: "none" }} />);
   }
   const tri = (cima) => <svg width="11" height="8" style={{ display: "block" }}><path d={cima ? "M0.5 0.5 H10.5 L5.5 7.5 Z" : "M0.5 7.5 H10.5 L5.5 0.5 Z"} fill="#e9e6df" stroke="#555" /></svg>;
@@ -3484,13 +3488,13 @@ function PainelRevisao({ zoom = 1, editor, pagina, comentarios, versao, quebras,
     if (JSON.stringify(novos) !== JSON.stringify(tops)) setTops(novos);
   });
   const dataCurta = (iso) => { try { return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
-  const cartao = (cor, ativoIt) => ({ position: "absolute", left: 0, right: 0, background: "#fff", borderRadius: 8, padding: "8px 10px", fontSize: 12, fontFamily: "sans-serif", boxShadow: ativoIt ? "0 2px 12px rgba(0,0,0,0.25)" : "0 1px 4px rgba(0,0,0,0.15)", borderLeft: `4px solid ${cor}` });
+  const cartao = (cor, ativoIt) => ({ position: "absolute", left: 0, right: 0, background: "#fff", borderRadius: 8, padding: "8px 10px", fontSize: 12, fontFamily: FONTE_UI, boxShadow: ativoIt ? "0 2px 12px rgba(0,0,0,0.25)" : "0 1px 4px rgba(0,0,0,0.15)", borderLeft: `4px solid ${cor}` });
   const bt = { border: "1px solid #ddd", background: "#fff", borderRadius: 4, padding: "2px 7px", fontSize: 11, cursor: "pointer" };
   const altura = Math.max(...itens.map((it) => (tops[it.chave] ?? it.y) + 140), 200);
   const irPara = (el) => el?.scrollIntoView({ block: "center", behavior: "smooth" });
   return (
     <aside ref={caixa} style={{ position: "relative", width: 260, flex: "none", minHeight: altura }}>
-      {!itens.length && <div style={{ fontSize: 12, color: "#777", fontFamily: "sans-serif", padding: 8 }}>Comentários e alterações aparecem aqui, ao lado do trecho.</div>}
+      {!itens.length && <div style={{ fontSize: 12, color: "#777", fontFamily: FONTE_UI, padding: 8 }}>Comentários e alterações aparecem aqui, ao lado do trecho.</div>}
       {itens.map((it) => {
         const top = tops[it.chave] ?? it.y;
         if (it.tipo === "c") {
@@ -3507,7 +3511,7 @@ function PainelRevisao({ zoom = 1, editor, pagina, comentarios, versao, quebras,
                 <textarea autoFocus defaultValue={c.texto} placeholder="Escreva o comentário…" rows={3}
                   onClick={(e) => e.stopPropagation()}
                   onBlur={(e) => { mudar(it.id, { texto: e.target.value }); setNovo(null); }}
-                  style={{ width: "100%", boxSizing: "border-box", marginTop: 4, fontSize: 12, fontFamily: "sans-serif", border: "1px solid #ddd", borderRadius: 4, padding: 4, resize: "vertical" }} />
+                  style={{ width: "100%", boxSizing: "border-box", marginTop: 4, fontSize: 12, fontFamily: FONTE_UI, border: "1px solid #ddd", borderRadius: 4, padding: 4, resize: "vertical" }} />
               ) : (
                 <div style={{ marginTop: 4, whiteSpace: "pre-wrap", color: "#222" }} onDoubleClick={(e) => { e.stopPropagation(); setNovo(it.id); }} title="Clique duplo para editar">{c.texto}</div>
               )}
