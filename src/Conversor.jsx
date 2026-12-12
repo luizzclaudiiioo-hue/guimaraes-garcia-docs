@@ -61,8 +61,8 @@ const novoItem = (f) => ({ id: Math.random().toString(36).slice(2), f });
 
 const sCampo = { padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13 };
 
-export default function Conversor() {
-  const [modo, setModo] = useState("img-pdf");
+export default function Conversor({ modoInicial }) {
+  const [modo, setModo] = useState(modoInicial || "img-pdf");
   const [arquivos, setArquivos] = useState([]);
   const [convertendo, setConvertendo] = useState(false);
   const [progresso, setProgresso] = useState("");

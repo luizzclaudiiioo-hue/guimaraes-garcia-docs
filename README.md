@@ -57,6 +57,16 @@ aberta, a aba recarrega a página uma vez para pegar a versão nova.
   entrada. Sem data da 1ª parcela, ela vence um mês após a entrada, sempre no mesmo dia
   (entrada em 31/01 → 28/02, 31/03, 30/04…). Código: `src/parcelas.js`.
 
+## Organização do app
+
+Menu lateral no computador (barra de botões embaixo no celular, com "Mais" para Kit, Texto e
+PDF): **Início**, **Prazos**, **Publicações**, **Kit do cliente**, **Documentos**, **Texto** e
+**PDF e conversões**. A página inicial (`src/Inicio.jsx`) tem a calculadora de prazo numa faixa
+e três colunas: próximos prazos, publicações novas e atalhos de documentos e ferramentas. Ao
+abrir o app com a OAB já cadastrada, ele busca os últimos 30 dias no DJEN para preencher a
+página inicial. As publicações buscadas, as lidas e as escolhas de prazo ficam em
+`src/dados.jsx`, compartilhadas entre as telas.
+
 ## Publicações e prazos
 
 A aba **📰 Publicações** busca as intimações do DJEN pela OAB e mostra o prazo de cada
