@@ -454,7 +454,7 @@ export default function App() {
     <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
       <main className="lay-main">
-      <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto" }}>
+      <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto", width: "100%" }}>
 
         {TITULOS[aba] && <h1 className="lay-titulo">{TITULOS[aba]}</h1>}
 

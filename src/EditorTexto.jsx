@@ -118,6 +118,7 @@ const COR_FUNDO_ESCURO = "#6b7468"; // em volta da página: mais escuro que a fo
 const ABAS = [["arquivo", "Arquivo"], ["inicio", "Página Inicial"], ["inserir", "Inserir"], ["design", "Design"], ["layout", "Layout"], ["referencias", "Referências"], ["revisao", "Revisão"], ["exibir", "Exibir"]];
 const SIMBOLOS = ["§", "º", "ª", "–", "—", "…", "“", "”", "«", "»", "©", "®", "™", "°", "½", "€", "•", "¶"];
 const sRapido = { background: "transparent", border: 0, color: "#fff", fontSize: 15, cursor: "pointer", padding: "2px 6px", borderRadius: 4 };
+const ESTILOS_GALERIA = [["p", "Normal", "normal"], ["h1", "Título 1", "h1"], ["h2", "Título 2", "h2"], ["h3", "Título 3", "h3"], ["blockquote", "Citação", "citacao"]];
 const sColuna = { display: "flex", flexDirection: "column", gap: 3, justifyContent: "center" };
 const sLinha = { display: "flex", gap: 2, alignItems: "center" };
 const sCor = { display: "inline-flex", alignItems: "center", gap: 2, height: 26, padding: "0 5px", border: "1px solid transparent", borderRadius: 3, cursor: "pointer", fontSize: 13, fontWeight: 600 };
@@ -198,9 +199,10 @@ function IconeBarra({ d }) {
 }
 
 // "abrir": a setinha no canto (↘) que abre a caixa de diálogo completa do grupo.
-function Grupo({ titulo, children, abrir, dica }) {
+// "flexivel": o grupo encolhe para a faixa caber numa linha (como a galeria de Estilos do Word).
+function Grupo({ titulo, children, abrir, dica, flexivel }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #ddd6c6", padding: "0 8px", margin: "0 0 2px", position: "relative" }}>
+    <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #ddd6c6", padding: "0 8px", margin: "0 0 2px", position: "relative", ...(flexivel ? { flex: "1 1 150px", minWidth: 0, maxWidth: 420 } : { flexShrink: 0 }) }}>
       <div style={{ display: "flex", gap: 4, alignItems: "flex-start", flex: 1 }}>{children}</div>
       <div style={{ fontSize: 11, color: "#7a7468", textAlign: "center", paddingTop: 3, whiteSpace: "nowrap", paddingRight: abrir ? 12 : 0 }}>{titulo}</div>
       {abrir && (
@@ -2600,25 +2602,34 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
               </div>
             </div>
           </Grupo>
-          <Grupo titulo="Estilos">
-            <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-              {[["p", "Normal", estilos.normal], ["h1", "Título 1", estilos.h1], ["h2", "Título 2", estilos.h2], ["h3", "Título 3", estilos.h3], ["blockquote", "Citação", estilos.citacao]].map(([tag, nome, e]) => {
-                const ativo = (["h1", "h2", "h3", "blockquote"].includes(estado.bloco) ? estado.bloco : "p") === tag;
-                return (
-                  <button key={tag} onClick={() => cmd("formatBlock", tag)} title={`Estilo ${nome}`}
-                    style={{ width: 47, height: 50, border: `1px solid ${ativo ? GOLD : "#ddd6c6"}`, background: ativo ? "#f3ead6" : "#fff", borderRadius: 3, cursor: "pointer", padding: 3, overflow: "hidden" }}>
-                    <div style={{ fontFamily: `'${e.fonte}'`, fontWeight: e.negrito ? "bold" : "normal", fontStyle: e.italico ? "italic" : "normal", fontSize: Math.min(13, e.tamanho), color: e.cor || "#222", lineHeight: 1.1 }}>AaBb</div>
-                    <div style={{ fontSize: 9.5, color: "#555", marginTop: 4, whiteSpace: "nowrap" }}>{nome}</div>
-                  </button>
-                );
-              })}
-              <Btn icone="@estilos" ativo={painelEstilos} onClick={() => setPainelEstilos((x) => !x)} title="Modificar os estilos Normal, Títulos e Citação" />
+          <Grupo titulo="Estilos" flexivel>
+            <div style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0, width: "100%" }}>
+              <div style={{ display: "flex", gap: 3, alignItems: "center", overflow: "hidden", minWidth: 0, flex: "1 1 auto", padding: "1px 0" }}>
+                {ESTILOS_GALERIA.map(([tag, nome, k]) => {
+                  const e = estilos[k];
+                  const ativo = (["h1", "h2", "h3", "blockquote"].includes(estado.bloco) ? estado.bloco : "p") === tag;
+                  return (
+                    <button key={tag} onClick={() => cmd("formatBlock", tag)} title={`Estilo ${nome}`}
+                      style={{ flex: "0 0 47px", width: 47, height: 50, border: `1px solid ${ativo ? GOLD : "#ddd6c6"}`, background: ativo ? "#f3ead6" : "#fff", borderRadius: 3, cursor: "pointer", padding: 3, overflow: "hidden" }}>
+                      <div style={{ fontFamily: `'${e.fonte}'`, fontWeight: e.negrito ? "bold" : "normal", fontStyle: e.italico ? "italic" : "normal", fontSize: Math.min(13, e.tamanho), color: e.cor || "#222", lineHeight: 1.1 }}>AaBb</div>
+                      <div style={{ fontSize: 9.5, color: "#555", marginTop: 4, whiteSpace: "nowrap" }}>{nome}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <Menu icone={null} title="Mais estilos" largMin={200} itens={[
+                { titulo: "Estilos" },
+                ...ESTILOS_GALERIA.map(([tag, nome, k]) => [<span style={{ fontFamily: `'${estilos[k].fonte}'`, fontWeight: estilos[k].negrito ? "bold" : "normal", fontStyle: estilos[k].italico ? "italic" : "normal" }}>{nome}</span>, () => cmd("formatBlock", tag)]),
+                null,
+                ["Modificar Estilos…", () => setPainelEstilos(true)],
+                ["Limpar Formatação", () => cmd("removeFormat")],
+              ]} />
             </div>
           </Grupo>
           <Grupo titulo="Edição">
             <div style={sColuna}>
-              <Btn icone="@localizar" onClick={() => abrirBusca(false)} title="Localizar (Ctrl+F)" />
-              <Btn icone="@substituir" onClick={() => abrirBusca(true)} title="Substituir (Ctrl+H)" />
+              <Btn icone="@localizar" rotulo="Localizar" onClick={() => abrirBusca(false)} title="Localizar (Ctrl+F)" />
+              <Btn icone="@substituir" rotulo="Substituir" onClick={() => abrirBusca(true)} title="Substituir (Ctrl+H)" />
             </div>
           </Grupo>
         </>}
@@ -2667,19 +2678,19 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
             <Btn grande icone="@comentario" rotulo="Comentário" onClick={comentar} title="Comentar o trecho selecionado" />
           </Grupo>
           <Grupo titulo="Cabeçalho e Rodapé">
-            <div style={sColuna}>
-              <Btn icone="@cabecalho" rotulo="Cabeçalho" onClick={() => ativarArea("cab")} title="Editar o cabeçalho (ou clique duas vezes na margem de cima)" />
-              <Btn icone="@rodape" rotulo="Rodapé" onClick={() => ativarArea("rod")} title="Editar o rodapé (ou clique duas vezes na margem de baixo)" />
-            </div>
-            <select style={{ ...sSelect, width: 132, alignSelf: "center" }} value={atual.numPag || ""} onChange={(e) => mudarDoc({ numPag: e.target.value })} title="Número de página">
-              <option value="">Nº de página: não</option>
-              <option value="direita">Rodapé, à direita</option>
-              <option value="centro">Rodapé, centralizado</option>
-              <option value="xdey">"Página X de Y"</option>
-            </select>
-            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, alignSelf: "center", cursor: "pointer" }} title="Cabeçalho e rodapé próprios na primeira página (ex.: timbre só na folha de rosto). O número de página não aparece na 1ª página.">
-              <input type="checkbox" checked={!!atual.primeiraDiferente} onChange={(e) => mudarDoc({ primeiraDiferente: e.target.checked })} />1ª página diferente
-            </label>
+            <Menu grande icone="@cabecalho" rotulo="Cabeçalho" title="Cabeçalho (ou clique duas vezes na margem de cima)" itens={[
+              ["Editar Cabeçalho", () => ativarArea("cab")],
+              [`${atual.primeiraDiferente ? "✓ " : ""}Primeira Página Diferente`, () => mudarDoc({ primeiraDiferente: !atual.primeiraDiferente })],
+            ]} />
+            <Menu grande icone="@rodape" rotulo="Rodapé" title="Rodapé (ou clique duas vezes na margem de baixo)" itens={[
+              ["Editar Rodapé", () => ativarArea("rod")],
+              [`${atual.primeiraDiferente ? "✓ " : ""}Primeira Página Diferente`, () => mudarDoc({ primeiraDiferente: !atual.primeiraDiferente })],
+            ]} />
+            <Menu grande icone="@numeroPagina" rotulo="Número de Página" title="Número de página (não aparece na 1ª página quando ela é diferente)" itens={[
+              ...[["direita", "Fim da Página, à Direita"], ["centro", "Fim da Página, Centralizado"], ["xdey", "\"Página X de Y\" no Fim da Página"], ["", "Remover Números de Página"]].map(([v, t]) => [`${(atual.numPag || "") === v ? "✓ " : "\u2003"}${t}`, () => mudarDoc({ numPag: v })]),
+              null,
+              [`${atual.primeiraDiferente ? "✓ " : "\u2003"}Primeira Página Diferente (timbre só na folha de rosto)`, () => mudarDoc({ primeiraDiferente: !atual.primeiraDiferente })],
+            ]} />
           </Grupo>
           <Grupo titulo="Texto">
             <Menu grande icone="@data" rotulo="Data" title="Inserir a data de hoje" itens={[
@@ -2690,10 +2701,12 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
             ]} />
           </Grupo>
           <Grupo titulo="Símbolos">
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 24px)", gap: 2 }}>
-              {SIMBOLOS.map((c) => <button key={c} onClick={() => inserirSimbolo(c)} title={`Inserir ${c}`}
-                style={{ width: 24, height: 24, border: "1px solid #e0dacb", background: "#fff", borderRadius: 3, cursor: "pointer", fontSize: 13, padding: 0 }}>{c}</button>)}
-            </div>
+            <Menu grande icone={<span style={{ fontFamily: "Georgia, serif", fontSize: 28, lineHeight: "30px", color: "#3a3a3a" }}>Ω</span>} rotulo="Símbolo" title="Inserir símbolo (§, º, ª, travessão, aspas…)" largMin={0} itens={(fechar) => (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 30px)", gap: 3, padding: "4px 8px 6px" }}>
+                {SIMBOLOS.map((c) => <button key={c} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); inserirSimbolo(c); }} title={`Inserir ${c}`}
+                  style={{ width: 30, height: 30, border: "1px solid #e0dacb", background: "#fff", borderRadius: 3, cursor: "pointer", fontSize: 15, padding: 0 }}>{c}</button>)}
+              </div>
+            )} />
           </Grupo>
         </>}
 
