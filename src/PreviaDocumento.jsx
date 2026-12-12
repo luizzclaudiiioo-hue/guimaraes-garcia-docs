@@ -245,7 +245,7 @@ function baixar(blob, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, onNovo }) {
+export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, onNovo, onMesmoCliente, textoVoltar = "← Corrigir dados" }) {
   const areaRef = useRef(null);
   const docRef = useRef(null);
   const [zoom, setZoom] = useState(1);
@@ -333,7 +333,7 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
       <style>{cssFontes()}</style>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 8 }}>
         <span style={{ fontSize: 11, color: "#555555", fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Prévia — {titulo}</span>
-        <button onClick={onVoltar} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", whiteSpace: "nowrap" }}>← Corrigir dados</button>
+        <button onClick={onVoltar} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", whiteSpace: "nowrap" }}>{textoVoltar}</button>
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
@@ -357,9 +357,16 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
       <p style={{ color: "#666666", fontSize: 12, fontFamily: "sans-serif", lineHeight: 1.5, margin: "12px 0 20px" }}>
         A prévia e o PDF podem ter pequenas diferenças de fonte e quebra de página em relação ao Word. Confira antes de protocolar.
       </p>
-      <button onClick={onNovo} style={{ width: "100%", padding: "12px 0", background: "none", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 10, color: "#555555", fontSize: 14, cursor: "pointer", fontFamily: "sans-serif" }}>
-        + Novo Documento
-      </button>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        {onMesmoCliente && (
+          <button onClick={onMesmoCliente} style={{ flex: "1 1 200px", padding: "12px 0", background: "none", border: `1px solid ${GOLD}`, borderRadius: 10, color: GOLD, fontSize: 14, cursor: "pointer", fontFamily: "sans-serif" }}>
+            + Outro documento para este cliente
+          </button>
+        )}
+        <button onClick={onNovo} style={{ flex: "1 1 200px", padding: "12px 0", background: "none", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 10, color: "#555555", fontSize: 14, cursor: "pointer", fontFamily: "sans-serif" }}>
+          {onMesmoCliente ? "+ Novo cliente" : "+ Novo Documento"}
+        </button>
+      </div>
     </>
   );
 }

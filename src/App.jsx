@@ -3,6 +3,8 @@ import Publicacoes from "./Publicacoes.jsx";
 import PreviaDocumento from "./PreviaDocumento.jsx";
 import EditorTexto from "./EditorTexto.jsx";
 import Conversor from "./Conversor.jsx";
+import KitPronto from "./KitPronto.jsx";
+import { calcularParcela, cronograma, formatarData, formatarMoeda, moedaBR, numeroBR } from "./parcelas.js";
 
 const EXTRACTION_PROMPT = `Você é um assistente jurídico. Extraia os dados do cliente a partir do texto abaixo, que foi enviado via WhatsApp em resposta a um script de coleta de dados para elaboração de documentos jurídicos.
 
@@ -29,6 +31,32 @@ Para estado civil e profissão: normalize para minúsculas.
 
 Texto do cliente:`;
 
+const DOCUMENTOS = [
+  { id: "procuracao", icon: "📋", title: "Procuração", desc: "Instrumento de mandato para representação judicial" },
+  { id: "contrato", icon: "⚖️", title: "Contrato de Honorários", desc: "Contrato de prestação de serviços advocatícios" },
+  { id: "declaracao", icon: "📝", title: "Declaração de Justiça Gratuita", desc: "Declaração de hipossuficiência econômica" },
+  { id: "revogacao", icon: "🚫", title: "Revogação de Mandato", desc: "Revogação de procuração outorgada anteriormente" },
+  { id: "residencia_propria", icon: "🏠", title: "Declaração de Residência Própria", desc: "Declaração de residência do proprietário do imóvel" },
+  { id: "amaisa", icon: "💑", title: "Declaração de Amásia", desc: "Declaração de união estável" },
+  { id: "proprietario", icon: "🔑", title: "Declaração Residencial (Proprietário)", desc: "Declaração do proprietário ao locatário" },
+  { id: "habilitacao", icon: "🧾", title: "Pedido de Habilitação", desc: "Petição de habilitação do advogado nos autos" },
+];
+const NOMES_ARQUIVO = {
+  procuracao: "Procuracao_",
+  contrato: "Contrato_",
+  declaracao: "Declaracao_Hipossuficiencia_",
+  revogacao: "Revogacao_Mandato_",
+  residencia_propria: "Declaracao_Residencia_",
+  amaisa: "Declaracao_Amaisa_",
+  proprietario: "Declaracao_Proprietario_",
+  habilitacao: "Peticao_Habilitacao_",
+};
+// Documentos que pedem dados além dos do cliente (tela "Extras").
+const ESPECIAIS = ["amaisa", "proprietario", "revogacao"];
+// O Kit do cliente usa os documentos feitos a partir dos dados do cliente (a habilitação é à parte).
+const DOCS_KIT = DOCUMENTOS.filter((d) => d.id !== "habilitacao");
+const KIT_PADRAO = ["procuracao", "contrato", "declaracao"];
+
 function parcelasVazias(n) {
   return Array.from({ length: n }, (_, i) => ({
     label: i === 0 ? "Entrada" : `${i}ª parcela`,
@@ -49,11 +77,11 @@ function finInicial() {
     dataEntrada: new Date().toLocaleDateString("pt-BR"), dataPrimeiraParcela: "" };
 }
 
-function Campo({ label, value, onChange, full, placeholder }) {
+function Campo({ label, value, onChange, onBlur, full, placeholder, inputMode, opcional }) {
   return (
     <div style={{ gridColumn: full ? "1 / -1" : "auto" }}>
       <label style={sLabel}>{label}</label>
-      <input value={value || ""} placeholder={placeholder || ""} onChange={(e) => onChange(e.target.value)} style={sInput(!value)} />
+      <input value={value || ""} placeholder={placeholder || ""} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} onBlur={onBlur ? (e) => onBlur(e.target.value) : undefined} style={sInput(!value && !opcional)} />
     </div>
   );
 }
@@ -79,6 +107,13 @@ export default function App() {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [documento, setDocumento] = useState(null);
+  // Contrato: o valor da parcela é calculado sozinho até a pessoa digitar outro valor.
+  const [parcelaManual, setParcelaManual] = useState(false);
+  // Kit do cliente: vários documentos com os mesmos dados.
+  const [kit, setKit] = useState(null); // lista de tipos, ou null (um documento só)
+  const [kitSel, setKitSel] = useState(KIT_PADRAO);
+  const [kitDocs, setKitDocs] = useState([]);
+  const [progressoKit, setProgressoKit] = useState("");
 
   // Mantém o acesso ao recarregar a página enquanto a sessão (cookie) for válida
   useEffect(() => {
@@ -141,6 +176,15 @@ export default function App() {
     );
   }
 
+  // Muda um campo do contrato e recalcula a parcela (enquanto não foi digitada à mão).
+  function mudarFin(chave, valor) {
+    setFin((p) => {
+      const n = { ...p, [chave]: valor };
+      if (!parcelaManual) n.valorParcela = calcularParcela(n) || p.valorParcela;
+      return n;
+    });
+  }
+
   async function extrairDados() {
     if (!texto.trim()) return;
     setCarregando(true); setErro("");
@@ -159,42 +203,79 @@ export default function App() {
     finally { setCarregando(false); }
   }
 
+  async function gerarUm(t) {
+    const res = await fetch("/api/gerar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tipo: t, dados, financeiro: fin }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Erro ao gerar documento");
+    }
+    return { blob: await res.blob(), nome: `${NOMES_ARQUIVO[t] || "Documento_"}${(dados.nome || "").trim().replace(/\s+/g, "_")}` };
+  }
+
+  function etapaAnteriorAoGerar() {
+    return precisaExtras ? "extras" : precisaFin ? "financeiro" : "revisao";
+  }
+
   async function gerarDoc() {
+    if (kit) return gerarKit();
     setEtapa("gerando");
     try {
-      const res = await fetch("/api/gerar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tipo, dados, financeiro: fin }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Erro ao gerar documento");
-      }
-
-      const blob = await res.blob();
-      const nomesArquivo = {
-        procuracao: "Procuracao_",
-        contrato: "Contrato_",
-        declaracao: "Declaracao_Hipossuficiencia_",
-        revogacao: "Revogacao_Mandato_",
-        residencia_propria: "Declaracao_Residencia_",
-        amaisa: "Declaracao_Amaisa_",
-        proprietario: "Declaracao_Proprietario_",
-        habilitacao: "Peticao_Habilitacao_",
-      };
-      setDocumento({ blob, nome: `${nomesArquivo[tipo] || "Documento_"}${dados.nome.replace(/\s+/g, "_")}` });
+      setDocumento(await gerarUm(tipo));
       setEtapa("pronto");
     } catch (e) {
       setErro("Erro ao gerar documento: " + e.message);
-      setEtapa(tipo === "contrato" ? "financeiro" : tipo === "habilitacao" ? "extras" : "revisao");
+      setEtapa(etapaAnteriorAoGerar());
     }
+  }
+
+  async function gerarKit() {
+    setEtapa("gerando"); setErro("");
+    const docs = [];
+    try {
+      for (const [i, t] of kit.entries()) {
+        const info = DOCUMENTOS.find((d) => d.id === t);
+        setProgressoKit(`${i + 1} de ${kit.length}: ${info.title}`);
+        docs.push({ tipo: t, titulo: info.title, icone: info.icon, ...(await gerarUm(t)) });
+      }
+      setKitDocs(docs);
+      setEtapa("pronto");
+    } catch (e) {
+      setErro(`Erro ao gerar ${DOCUMENTOS.find((d) => d.id === kit[docs.length])?.title || "documento"}: ${e.message}`);
+      setEtapa(etapaAnteriorAoGerar());
+    } finally {
+      setProgressoKit("");
+    }
+  }
+
+  // Volta à escolha do documento mantendo os dados do cliente (não precisa colar de novo).
+  function mesmoCliente() {
+    setTipo(null); setKit(null); setKitDocs([]); setDocumento(null); setErro("");
+    setEtapa("tipo");
+  }
+
+  function escolherTipo(id) {
+    setTipo(id); setKit(null); setErro("");
+    // Habilitação só precisa do nome do cliente: vai direto ao formulário.
+    if (id === "habilitacao") { setDados((p) => ({ ...(p || {}), nome: p?.nome || "" })); setFin((p) => ({ ...p, genero: p.genero || "feminino", juizo: p.juizo || "" })); setEtapa("extras"); }
+    else setEtapa(dados?.nome ? "revisao" : "input");
+  }
+
+  function iniciarKit() {
+    if (!kitSel.length) return;
+    setKit(DOCS_KIT.map((d) => d.id).filter((id) => kitSel.includes(id)));
+    setTipo("kit"); setErro("");
+    setEtapa(dados?.nome ? "revisao" : "input");
   }
 
   function resetar() {
     setTipo(null); setTexto(""); setDados(null); setErro(""); setDocumento(null);
+    setKit(null); setKitDocs([]);
     setFin(finInicial());
+    setParcelaManual(false);
     setEtapa("tipo");
   }
 
@@ -209,10 +290,14 @@ export default function App() {
     { key: "email", label: "E-mail", full: true },
   ];
 
-  const tipoTemFinanceiro = tipo === "contrato";
-  const tipoTemDadosEspeciais = ["amaisa","proprietario","revogacao","habilitacao"].includes(tipo);
-  const steps = tipo === "habilitacao" ? ["Documento","Dados","Prévia"] : tipoTemFinanceiro ? ["Documento","Texto","Dados","Honorários","Prévia"] : tipoTemDadosEspeciais ? ["Documento","Texto","Dados","Extras","Prévia"] : ["Documento","Texto","Dados","Prévia"];
-  const etapaIdx = tipo === "habilitacao" ? ({ tipo: 0, extras: 1, gerando: 1, pronto: 2 }[etapa] ?? 0) : { tipo: 0, input: 1, revisao: 2, financeiro: 3, extras: 3, gerando: tipoTemFinanceiro ? 3 : tipoTemDadosEspeciais ? 3 : 2, pronto: tipoTemFinanceiro ? 4 : tipoTemDadosEspeciais ? 4 : 3 }[etapa] ?? 0;
+  const tem = (t) => (kit ? kit.includes(t) : tipo === t);
+  const precisaFin = tem("contrato");
+  const precisaExtras = kit ? kit.some((t) => ESPECIAIS.includes(t)) : [...ESPECIAIS, "habilitacao"].includes(tipo);
+  const tipoTemFinanceiro = precisaFin;
+  const tipoTemDadosEspeciais = precisaExtras;
+  const passosKit = ["Documentos", "Texto", "Dados", precisaFin && "Honorários", precisaExtras && "Extras", "Prévia"].filter(Boolean);
+  const steps = kit ? passosKit : tipo === "habilitacao" ? ["Documento","Dados","Prévia"] : tipoTemFinanceiro ? ["Documento","Texto","Dados","Honorários","Prévia"] : tipoTemDadosEspeciais ? ["Documento","Texto","Dados","Extras","Prévia"] : ["Documento","Texto","Dados","Prévia"];
+  const etapaIdx = kit ? ({ kit: 0, input: 1, revisao: 2, financeiro: 3, extras: precisaFin ? 4 : 3, gerando: passosKit.length - 2, pronto: passosKit.length - 1 }[etapa] ?? 0) : tipo === "habilitacao" ? ({ tipo: 0, extras: 1, gerando: 1, pronto: 2 }[etapa] ?? 0) : { tipo: 0, input: 1, revisao: 2, financeiro: 3, extras: 3, gerando: tipoTemFinanceiro ? 3 : tipoTemDadosEspeciais ? 3 : 2, pronto: tipoTemFinanceiro ? 4 : tipoTemDadosEspeciais ? 4 : 3 }[etapa] ?? 0;
 
   return (
     <>
@@ -265,24 +350,24 @@ export default function App() {
 
           {etapa === "tipo" && (
             <>
-              <p style={{ textAlign: "center", color: "#555555", fontFamily: "sans-serif", fontSize: 14, marginTop: 0, marginBottom: 28 }}>Qual documento deseja gerar?</p>
+              {dados?.nome && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", background: "rgba(74,122,74,0.10)", border: "1px solid rgba(74,122,74,0.3)", borderRadius: 10, padding: "10px 14px", marginBottom: 18, fontFamily: "sans-serif", fontSize: 13, color: "#2f5a2f" }}>
+                  <span>👤 Cliente: <b>{dados.nome}</b> — os dados já preenchidos serão usados.</span>
+                  <button onClick={resetar} style={{ background: "none", border: "none", padding: 0, color: GOLD, cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>trocar de cliente</button>
+                </div>
+              )}
+              <button onClick={() => setEtapa("kit")}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", background: "linear-gradient(135deg, rgba(154,110,30,0.14), rgba(184,137,31,0.06))", border: `1px solid ${GOLD}`, borderRadius: 14, padding: "16px 18px", cursor: "pointer", marginBottom: 18, color: "#2a2a2a", fontFamily: "Georgia, serif" }}>
+                <span style={{ fontSize: 34 }}>📦</span>
+                <span>
+                  <span style={{ display: "block", fontSize: 16, fontWeight: "bold", color: GOLD }}>Kit do cliente</span>
+                  <span style={{ display: "block", fontSize: 12, color: "#555555", fontFamily: "sans-serif", lineHeight: 1.5, marginTop: 3 }}>Vários documentos de uma vez com os mesmos dados (ex.: procuração, contrato e justiça gratuita).</span>
+                </span>
+              </button>
+              <p style={{ textAlign: "center", color: "#555555", fontFamily: "sans-serif", fontSize: 14, marginTop: 0, marginBottom: 20 }}>Ou escolha um documento:</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-                {[
-                  { id: "procuracao", icon: "📋", title: "Procuração", desc: "Instrumento de mandato para representação judicial" },
-                  { id: "contrato", icon: "⚖️", title: "Contrato de Honorários", desc: "Contrato de prestação de serviços advocatícios" },
-                  { id: "declaracao", icon: "📝", title: "Declaração de Justiça Gratuita", desc: "Declaração de hipossuficiência econômica" },
-                  { id: "revogacao", icon: "🚫", title: "Revogação de Mandato", desc: "Revogação de procuração outorgada anteriormente" },
-                  { id: "residencia_propria", icon: "🏠", title: "Declaração de Residência Própria", desc: "Declaração de residência do proprietário do imóvel" },
-                  { id: "amaisa", icon: "💑", title: "Declaração de Amásia", desc: "Declaração de união estável" },
-                  { id: "proprietario", icon: "🔑", title: "Declaração Residencial (Proprietário)", desc: "Declaração do proprietário ao locatário" },
-                  { id: "habilitacao", icon: "🧾", title: "Pedido de Habilitação", desc: "Petição de habilitação do advogado nos autos" },
-                ].map((op) => (
-                  <button key={op.id} onClick={() => {
-                    setTipo(op.id);
-                    // Habilitação só precisa do nome do cliente: vai direto ao formulário.
-                    if (op.id === "habilitacao") { setDados({ nome: "" }); setFin((p) => ({ ...p, genero: "feminino", juizo: "", numeroProcesso: "" })); setEtapa("extras"); }
-                    else setEtapa("input");
-                  }}
+                {DOCUMENTOS.map((op) => (
+                  <button key={op.id} onClick={() => escolherTipo(op.id)}
                     style={{ background: "rgba(255,255,255,0.7)", border: "1px solid rgba(90,122,90,0.25)", borderRadius: 14, padding: "24px 16px", cursor: "pointer", textAlign: "center", color: "#2a2a2a", fontFamily: "Georgia, serif" }}
                     onMouseEnter={e => e.currentTarget.style.borderColor = GOLD}
                     onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(201,168,76,0.25)"}>
@@ -295,11 +380,34 @@ export default function App() {
             </>
           )}
 
+          {etapa === "kit" && (
+            <>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                <label style={{ ...sLabel, margin: 0 }}>Quais documentos entram no kit?</label>
+                <button onClick={() => setEtapa("tipo")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
+                {DOCS_KIT.map((d) => {
+                  const marcado = kitSel.includes(d.id);
+                  return (
+                    <label key={d.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 10, cursor: "pointer", fontFamily: "sans-serif", fontSize: 14,
+                      border: marcado ? `1px solid ${GOLD}` : "1px solid rgba(0,0,0,0.12)", background: marcado ? "rgba(154,110,30,0.10)" : "rgba(255,255,255,0.6)" }}>
+                      <input type="checkbox" checked={marcado} onChange={(e) => setKitSel((k) => (e.target.checked ? [...k, d.id] : k.filter((x) => x !== d.id)))} />
+                      <span style={{ fontSize: 20 }}>{d.icon}</span>{d.title}
+                    </label>
+                  );
+                })}
+              </div>
+              <button onClick={iniciarKit} disabled={!kitSel.length} style={{ ...sBtn(!kitSel.length), marginTop: 20 }}>
+                {kitSel.length ? `Próximo: dados do cliente (${kitSel.length} documento${kitSel.length > 1 ? "s" : ""}) →` : "Marque pelo menos um documento"}
+              </button>
+            </>
+          )}
           {etapa === "input" && (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
                 <label style={{ ...sLabel, margin: 0 }}>Texto recebido do cliente (WhatsApp)</label>
-                <button onClick={() => setEtapa("tipo")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
+                <button onClick={() => setEtapa(kit ? "kit" : "tipo")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
               </div>
               <textarea value={texto} onChange={(e) => setTexto(e.target.value)}
                 placeholder="Cole aqui a mensagem do cliente com os dados pessoais..."
@@ -322,8 +430,9 @@ export default function App() {
                   <Campo key={key} label={label} full={full} value={dados[key]} onChange={(v) => setDados(p => ({ ...p, [key]: v }))} />
                 ))}
               </div>
-              <button onClick={() => tipo === "contrato" ? setEtapa("financeiro") : tipoTemDadosEspeciais ? setEtapa("extras") : gerarDoc()} style={{ ...sBtn(false), marginTop: 24 }}>
-                {tipoTemFinanceiro ? "Próximo: Honorários →" : tipoTemDadosEspeciais ? "Próximo: Dados Extras →" : tipo === "declaracao" ? "📝  Gerar Declaração →" : "📋  Gerar Procuração →"}
+              {erro && <p style={{ color: "#e05050", fontSize: 13, marginTop: 12, fontFamily: "sans-serif" }}>{erro}</p>}
+              <button onClick={() => precisaFin ? setEtapa("financeiro") : precisaExtras ? setEtapa("extras") : gerarDoc()} style={{ ...sBtn(false), marginTop: 24 }}>
+                {precisaFin ? "Próximo: Honorários →" : precisaExtras ? "Próximo: Dados Extras →" : kit ? `📦  Gerar os ${kit.length} documentos →` : `${DOCUMENTOS.find((d) => d.id === tipo)?.icon || "📄"}  Gerar ${DOCUMENTOS.find((d) => d.id === tipo)?.title || "Documento"} →`}
               </button>
             </>
           )}
@@ -339,18 +448,50 @@ export default function App() {
                 <Campo label="Número do processo" full value={fin.numeroProcesso} onChange={(v) => setFin(p => ({ ...p, numeroProcesso: v }))} placeholder="0000000-00.0000.0.00.0000" />
 
                 <SecTitle>Honorários</SecTitle>
-                <Campo label="Valor total (ex: R$ 10.000,00)" value={fin.valorTotal} onChange={(v) => setFin(p => ({ ...p, valorTotal: v }))} />
-                <Campo label="Valor da entrada" value={fin.valorEntrada} onChange={(v) => setFin(p => ({ ...p, valorEntrada: v }))} placeholder="R$ 0,00" />
-                <Campo label="Valor de cada parcela" value={fin.valorParcela} onChange={(v) => setFin(p => ({ ...p, valorParcela: v }))} placeholder="R$ 1.000,00" />
-                <Campo label="Nº de parcelas restantes" value={fin.numParcelasRestantes} onChange={(v) => setFin(p => ({ ...p, numParcelasRestantes: v }))} placeholder="5" />
-                <Campo label="Data da entrada" value={fin.dataEntrada} onChange={(v) => setFin(p => ({ ...p, dataEntrada: v }))} placeholder="dd/mm/aaaa" />
-                <Campo label="Vencimento da 1ª parcela" value={fin.dataPrimeiraParcela} onChange={(v) => setFin(p => ({ ...p, dataPrimeiraParcela: v }))} placeholder="dd/mm/aaaa" />
+                <Campo label="Valor total (ex: R$ 10.000,00)" inputMode="decimal" value={fin.valorTotal} onChange={(v) => mudarFin("valorTotal", v)} onBlur={(v) => setFin((p) => ({ ...p, valorTotal: formatarMoeda(v) }))} />
+                <Campo label="Valor da entrada" inputMode="decimal" value={fin.valorEntrada} onChange={(v) => mudarFin("valorEntrada", v)} onBlur={(v) => setFin((p) => ({ ...p, valorEntrada: formatarMoeda(v) }))} placeholder="R$ 0,00" />
+                <Campo label="Nº de parcelas restantes" inputMode="numeric" value={fin.numParcelasRestantes} onChange={(v) => mudarFin("numParcelasRestantes", v.replace(/\D/g, ""))} placeholder="5" />
+                <div>
+                  <Campo label={parcelaManual ? "Valor de cada parcela" : "Valor de cada parcela (calculado)"} inputMode="decimal" value={fin.valorParcela} onChange={(v) => { setParcelaManual(true); setFin((p) => ({ ...p, valorParcela: v })); }} onBlur={(v) => setFin((p) => ({ ...p, valorParcela: formatarMoeda(v) }))} placeholder="R$ 1.000,00" />
+                  {parcelaManual && calcularParcela(fin) && <button onClick={() => { setParcelaManual(false); setFin((p) => ({ ...p, valorParcela: calcularParcela(p) })); }} style={{ background: "none", border: "none", padding: 0, marginTop: 4, color: GOLD, cursor: "pointer", fontSize: 12, fontFamily: "sans-serif", textDecoration: "underline" }}>calcular de novo</button>}
+                </div>
+                <Campo label="Data da entrada" inputMode="numeric" value={fin.dataEntrada} onChange={(v) => setFin(p => ({ ...p, dataEntrada: v }))} onBlur={(v) => setFin((p) => ({ ...p, dataEntrada: formatarData(v) }))} placeholder="dd/mm/aaaa" />
+                <Campo label="Vencimento da 1ª parcela" opcional inputMode="numeric" value={fin.dataPrimeiraParcela} onChange={(v) => setFin(p => ({ ...p, dataPrimeiraParcela: v }))} onBlur={(v) => setFin((p) => ({ ...p, dataPrimeiraParcela: formatarData(v) }))} placeholder={cronograma(fin).primeiraAuto ? `${cronograma(fin).primeiraAuto} (um mês após a entrada)` : "dd/mm/aaaa"} />
                 <Campo label="Percentual de êxito" full value={fin.percentualExito} onChange={(v) => setFin(p => ({ ...p, percentualExito: v }))} />
 
 
               </div>
+              {(() => {
+                const c = cronograma(fin);
+                if (!c.itens.length) return null;
+                const qtd = parseInt(fin.numParcelasRestantes) || 0;
+                const entradaQueFecha = c.total && qtd ? Math.round((c.total - numeroBR(fin.valorParcela) * qtd) * 100) / 100 : 0;
+                return (
+                  <div style={{ marginTop: 18, fontFamily: "sans-serif", fontSize: 13 }}>
+                    <label style={sLabel}>Como fica a tabela de pagamento</label>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: "4px 20px", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px" }}>
+                      {c.itens.map((it) => (
+                        <div key={it.rotulo} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                          <span style={{ color: "#555", whiteSpace: "nowrap" }}>{it.rotulo}</span><span style={{ whiteSpace: "nowrap" }}><b>{moedaBR(it.valor)}</b> {it.data && <span style={{ color: "#777" }}>{it.data}</span>}</span>
+                        </div>
+                      ))}
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderTop: "1px solid rgba(0,0,0,0.1)", paddingTop: 4 }}>
+                        <span style={{ color: "#555" }}>Soma</span><b>{moedaBR(c.soma)}</b>
+                      </div>
+                    </div>
+                    {c.total > 0 && Math.abs(c.diferenca) >= 0.01 && (
+                      <div style={{ marginTop: 8, background: "#fdf3dc", border: "1px solid #e4cf9c", borderRadius: 8, padding: "8px 12px", color: "#5a4210" }}>
+                        ⚠️ A soma ({moedaBR(c.soma)}) não bate com o valor total ({moedaBR(c.total)}): {c.diferenca > 0 ? "faltam" : "sobram"} {moedaBR(Math.abs(c.diferenca))}.
+                        {entradaQueFecha > 0 && numeroBR(fin.valorEntrada) > 0 && <> <button onClick={() => setFin((p) => ({ ...p, valorEntrada: moedaBR(entradaQueFecha) }))} style={{ background: "none", border: "none", padding: 0, color: GOLD, cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>Ajustar a entrada para {moedaBR(entradaQueFecha)}</button></>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {erro && <p style={{ color: "#e05050", fontSize: 13, marginTop: 12, fontFamily: "sans-serif" }}>{erro}</p>}
-              <button onClick={gerarDoc} style={{ ...sBtn(false), marginTop: 24 }}>⚖️  Gerar Contrato →</button>
+              <button onClick={() => (kit && precisaExtras ? setEtapa("extras") : gerarDoc())} style={{ ...sBtn(false), marginTop: 24 }}>
+                {kit ? (precisaExtras ? "Próximo: Dados Extras →" : `📦  Gerar os ${kit.length} documentos →`) : "⚖️  Gerar Contrato →"}
+              </button>
             </>
           )}
 
@@ -358,9 +499,9 @@ export default function App() {
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
                 <span style={{ ...sLabel, margin: 0 }}>{tipo === "habilitacao" ? "Dados da habilitação" : "Dados adicionais"}</span>
-                <button onClick={() => setEtapa(tipo === "habilitacao" ? "tipo" : "revisao")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
+                <button onClick={() => setEtapa(tipo === "habilitacao" ? "tipo" : kit && precisaFin ? "financeiro" : "revisao")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
               </div>
-              {tipo === "amaisa" && (
+              {tem("amaisa") && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
                   <SecTitle>Dados da União Estável</SecTitle>
                   <Campo label="Data de início da união" value={fin.dataUniao || ""} onChange={(v) => setFin(p => ({ ...p, dataUniao: v }))} placeholder="dd/mm/aaaa" />
@@ -373,7 +514,7 @@ export default function App() {
                   <Campo label="Matrícula" value={fin.matricula || ""} onChange={(v) => setFin(p => ({ ...p, matricula: v }))} />
                 </div>
               )}
-              {tipo === "proprietario" && (
+              {tem("proprietario") && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
                   <SecTitle>Endereço do Imóvel Alugado</SecTitle>
                   <Campo label="Endereço completo do imóvel" full value={fin.enderecoImovel || ""} onChange={(v) => setFin(p => ({ ...p, enderecoImovel: v }))} placeholder="Rua Exemplo, 123, Bairro, São Paulo – SP, CEP 00000-000" />
@@ -399,7 +540,7 @@ export default function App() {
                   <Campo label="Número do processo" full value={fin.numeroProcesso || ""} onChange={(v) => setFin((p) => ({ ...p, numeroProcesso: v }))} placeholder="0000000-00.0000.0.00.0000" />
                 </div>
               )}
-              {tipo === "revogacao" && (
+              {tem("revogacao") && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
                   <SecTitle>Dados da Revogação</SecTitle>
                   <Campo label="Número do processo" full value={fin.numeroProcesso || ""} onChange={(v) => setFin(p => ({ ...p, numeroProcesso: v }))} placeholder="0000000-00.0000.0.00.0000" />
@@ -408,7 +549,7 @@ export default function App() {
               {erro && <p style={{ color: "#e05050", fontSize: 13, marginTop: 12, fontFamily: "sans-serif" }}>{erro}</p>}
               {(() => {
                 const faltando = tipo === "habilitacao" && (!dados?.nome?.trim() || !fin.juizo?.trim() || !fin.numeroProcesso?.trim());
-                return <button onClick={gerarDoc} disabled={faltando} title={faltando ? "Preencha nome, juízo e número do processo" : ""} style={{ ...sBtn(faltando), marginTop: 24 }}>📄  Gerar Documento →</button>;
+                return <button onClick={gerarDoc} disabled={faltando} title={faltando ? "Preencha nome, juízo e número do processo" : ""} style={{ ...sBtn(faltando), marginTop: 24 }}>{kit ? `📦  Gerar os ${kit.length} documentos` : "📄  Gerar Documento"} →</button>;
               })()}
             </>
           )}
@@ -416,17 +557,21 @@ export default function App() {
           {etapa === "gerando" && (
             <div style={{ textAlign: "center", padding: "32px 0" }}>
               <div style={{ fontSize: 48, marginBottom: 16 }}>⚙️</div>
-              <p style={{ color: "#555555", fontFamily: "sans-serif" }}>Gerando documento...</p>
+              <p style={{ color: "#555555", fontFamily: "sans-serif" }}>{kit ? `Gerando os documentos… ${progressoKit}` : "Gerando documento..."}</p>
             </div>
           )}
 
-          {etapa === "pronto" && documento && (
+          {etapa === "pronto" && kit && kitDocs.length > 0 && (
+            <KitPronto docs={kitDocs} cliente={dados?.nome || "cliente"} onVoltar={() => setEtapa(etapaAnteriorAoGerar())} onNovo={resetar} onMesmoCliente={mesmoCliente} />
+          )}
+          {etapa === "pronto" && !kit && documento && (
             <PreviaDocumento
               blob={documento.blob}
               nomeArquivo={documento.nome}
               titulo={tipo === "procuracao" ? "Procuração" : tipo === "contrato" ? "Contrato de Honorários" : tipo === "habilitacao" ? "Pedido de Habilitação" : "Documento"}
-              onVoltar={() => setEtapa(tipoTemFinanceiro ? "financeiro" : tipoTemDadosEspeciais ? "extras" : "revisao")}
+              onVoltar={() => setEtapa(etapaAnteriorAoGerar())}
               onNovo={resetar}
+              onMesmoCliente={tipo === "habilitacao" && !dados?.cpf ? undefined : mesmoCliente}
             />
           )}
         </div>

@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "0.131.0",
+    "@cantoo/pdf-lib": "2.11.1",
     "@fontsource/archivo-narrow": "5.3.0",
     "@fontsource/arimo": "5.3.0",
     "@fontsource/caladea": "5.3.1",
