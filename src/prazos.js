@@ -153,3 +153,6 @@ export function diasCorridosAte(vencimento, { hoje = new Date() } = {}) {
   const h = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   return Math.round((vencimento.getTime() - h) / 86400000);
 }
+
+// Dias que faltam: úteis ou corridos, conforme a contagem do prazo.
+export const faltaPara = (r, extras = new Set(), hoje = new Date()) => (r.corridos ? diasCorridosAte(r.vencimento, { hoje }) : diasUteisAte(r.vencimento, { extras, hoje }));
