@@ -43,6 +43,10 @@ function htmlImpressao(container, titulo, fontes = cssFontes()) {
   const cabTopo = cab ? padT + px(getComputedStyle(cab).marginTop) : 0;
   const rodBase = rod ? padB + px(getComputedStyle(rod).marginBottom) : 0;
   const estilos = Array.from(container.querySelectorAll("style")).map((el) => el.outerHTML).join("\n");
+  // Tamanho do papel do próprio documento (A4, Ofício, Carta, paisagem…); sem a medida, A4.
+  const medida = (v) => (/^[\d.]+(pt|px|cm|mm|in)$/.test(v || "") ? v : "");
+  const [largPapel, altPapel] = [medida(sec.style.width), medida(sec.style.minHeight || sec.style.height)];
+  const papel = largPapel && altPapel ? `${largPapel} ${altPapel}` : "A4";
   const artigos = secoes.map((s, i) => {
     const art = s.querySelector(":scope > article");
     return `<div class="${i > 0 ? "quebra" : ""}">${art ? art.innerHTML : ""}</div>`;
@@ -53,7 +57,7 @@ function htmlImpressao(container, titulo, fontes = cssFontes()) {
     <title>${titulo.replace(/[<>&"]/g, "")}</title>
     <style>${fontes}</style>${estilos}
     <style>
-      @page { size: A4; margin: 0; }
+      @page { size: ${papel}; margin: 0; }
       html, body { margin: 0; padding: 0; background: #fff; font-family: "Arial Nova Cond", sans-serif; }
       .docx-wrapper { background: #fff !important; padding: 0 !important; display: block !important; }
       .docx-wrapper > section.docx { padding: 0 !important; margin: 0 !important; width: auto !important; min-height: 0 !important; box-shadow: none !important; display: block !important; }
@@ -110,21 +114,78 @@ async function fontesEmbutidas() {
 
 // O servidor (api/pdf.js, o mesmo do editor de Texto) abre a página, ajusta os espaços do
 // cabeçalho/rodapé e devolve o PDF pronto para baixar.
+// Fotos grandes (ex.: laudo com fotos do celular) passam do limite de envio da Vercel.
+// Cada imagem pesada é refeita no tamanho em que aparece na página, a `dpi` pontos por
+// polegada: continua nítida no PDF e fica bem mais leve. Imagens pequenas ficam como estão.
+const carregarImagem = (src) => new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = src; });
+async function reduzirImagens(container, dpi) {
+  for (const img of container.querySelectorAll("img[src^='data:']")) {
+    const src = img.getAttribute("src");
+    if (src.length < 150000 || /^data:image\/(svg|gif)/.test(src)) continue;
+    const r = img.getBoundingClientRect();
+    const larguraCss = r.width || img.width || 600;
+    const alturaCss = r.height || img.height || 600;
+    let foto;
+    try { foto = await carregarImagem(src); } catch { continue; }
+    const fator = Math.min(1, (larguraCss * dpi) / 96 / foto.naturalWidth, (alturaCss * dpi) / 96 / foto.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(foto.naturalWidth * fator));
+    canvas.height = Math.max(1, Math.round(foto.naturalHeight * fator));
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(foto, 0, 0, canvas.width, canvas.height);
+    // PNG com transparência continua PNG (logotipos sobre fundo colorido); o resto vira JPEG.
+    let transparente = false;
+    if (/^data:image\/png/.test(src)) {
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < px.length; i += 4 * 7) if (px[i] < 250) { transparente = true; break; }
+    }
+    if (!transparente) { ctx.globalCompositeOperation = "destination-over"; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    const novo = canvas.toDataURL(transparente ? "image/png" : "image/jpeg", 0.85);
+    if (novo.length < src.length) img.setAttribute("src", novo);
+  }
+}
+
 async function pdfNoServidor(container, titulo) {
-  let html = htmlImpressao(container, titulo, await fontesEmbutidas());
-  // Outras fontes do modelo (ex.: Arial no rodapé): equivalentes embutidas, o servidor não as tem.
-  const extras = await fontesSubstitutas(html);
-  if (extras) html = html.replace("</head>", () => `<style>${extras}</style></head>`);
-  const script = `<script>(async () => { try { await document.fonts.ready; (${ajustarEspacos.toString()})(document);
-    window.__pdfPronto = true; } catch (e) { window.__pdfErro = String((e && e.message) || e); } })();</script>`;
-  html = html.replace("</body></html>", () => `${script}</body></html>`);
-  if (html.length > 4.3e6) throw new Error("documento grande demais para gerar no servidor");
+  const fontes = await fontesEmbutidas();
+  const montar = async () => {
+    let h = htmlImpressao(container, titulo, fontes);
+    // Outras fontes do modelo (ex.: Arial no rodapé): equivalentes embutidas, o servidor não as tem.
+    const extras = await fontesSubstitutas(h);
+    if (extras) h = h.replace("</head>", () => `<style>${extras}</style></head>`);
+    const script = `<script>(async () => { try { await document.fonts.ready; (${ajustarEspacos.toString()})(document);
+      window.__pdfPronto = true; } catch (e) { window.__pdfErro = String((e && e.message) || e); } })();</script>`;
+    return h.replace("</body></html>", () => `${script}</body></html>`);
+  };
+  let html = await montar();
+  // A Vercel aceita até 4,5 MB por envio: reduz as fotos (300 dpi; se ainda não couber, menos).
+  for (const dpi of [300, 200, 150, 110]) {
+    if (html.length <= 4.3e6) break;
+    await reduzirImagens(container, dpi);
+    html = await montar();
+  }
+  if (html.length > 4.3e6) throw new Error("o documento tem imagens demais para gerar o PDF no servidor");
   const r = await fetch("/api/pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html }) });
   if (!r.ok || !/pdf/.test(r.headers.get("content-type") || "")) {
     const j = await r.json().catch(() => ({}));
     throw new Error(j.error || (r.status === 404 ? "servidor de PDF indisponível" : `erro ${r.status}`));
   }
   return r.blob();
+}
+
+// Word → PDF sem passar pela tela (usado também pelo Conversor): desenha o .docx fora da
+// tela, com as imagens em base64, e o servidor devolve o PDF.
+export async function docxParaPdf(blob, nome = "documento") {
+  const oculto = document.createElement("div");
+  oculto.style.cssText = "position:absolute;left:-10000px;top:0;width:900px";
+  document.body.appendChild(oculto);
+  try {
+    await renderAsync(blob, oculto, null, { ...OPCOES_RENDER, ignoreLastRenderedPageBreak: true, useBase64URL: true });
+    if (!oculto.querySelector("section.docx")) throw new Error("documento vazio ou inválido");
+    await document.fonts.ready;
+    return await pdfNoServidor(oculto, nome);
+  } finally {
+    oculto.remove();
+  }
 }
 
 function baixar(blob, nome) {
@@ -172,18 +233,12 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
     if (gerandoPdf) return;
     setGerandoPdf(true);
     setErroPdf("");
-    const oculto = document.createElement("div");
-    oculto.style.cssText = "position:absolute;left:-10000px;top:0;width:900px";
-    document.body.appendChild(oculto);
     try {
       // Imagens em base64 (o servidor não alcança os endereços temporários do navegador)
-      await renderAsync(blob, oculto, null, { ...OPCOES_RENDER, ignoreLastRenderedPageBreak: true, useBase64URL: true });
-      await document.fonts.ready;
-      baixar(await pdfNoServidor(oculto, nomeArquivo), nomeArquivo + ".pdf");
+      baixar(await docxParaPdf(blob, nomeArquivo), nomeArquivo + ".pdf");
     } catch (e) {
       setErroPdf(e.message || String(e));
     } finally {
-      oculto.remove();
       setGerandoPdf(false);
     }
   }
