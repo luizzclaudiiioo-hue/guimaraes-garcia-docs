@@ -39,7 +39,8 @@ function valorExtenso(valor) {
     if (n<1000000) {
       const mil=Math.floor(n/1000), r=n%1000;
       const milStr = mil===1?'mil':menosDeMil(mil)+' mil';
-      return r===0?milStr:milStr+' e '+menosDeMil(r);
+      // "mil e duzentos", "mil e cinquenta", mas "mil quatrocentos e noventa e nove"
+      return r===0?milStr:milStr+(r<100||r%100===0?' e ':' ')+menosDeMil(r);
     }
     return String(n);
   }
@@ -149,12 +150,15 @@ function preencherTabelaParcelas(xml, fin) {
   const parcela = numeroBR(fin.valorParcela);
   const qtd = Math.min(parseInt(fin.numParcelasRestantes) || 0, 120);
   const dataEntrada = lerData(fin.dataEntrada);
-  const primeira = lerData(fin.dataPrimeiraParcela) || (dataEntrada && somarMeses(dataEntrada, 1));
+  // Sem data da 1ª parcela: um mês depois da entrada, contando sempre do dia da entrada
+  // (entrada em 31/01 → 28/02, 31/03, 30/04…).
+  const informada = lerData(fin.dataPrimeiraParcela);
+  const [base, desloc] = informada ? [informada, 0] : [dataEntrada, 1];
 
   const itens = [];
   if (entrada > 0) itens.push(['Entrada:', moedaBR(entrada), dataBR(dataEntrada)]);
   for (let i = 0; i < qtd; i++) {
-    itens.push([`${i + 1}ª parcela:`, moedaBR(parcela), primeira ? dataBR(somarMeses(primeira, i)) : '']);
+    itens.push([`${i + 1}ª parcela:`, moedaBR(parcela), base ? dataBR(somarMeses(base, i + desloc)) : '']);
   }
   const total = numeroBR(fin.valorTotal) || entrada + parcela * qtd;
 

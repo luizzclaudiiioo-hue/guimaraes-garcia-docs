@@ -25,6 +25,32 @@ npm run dev
 
 Acesse http://localhost:5173
 
+## Gerador de documentos
+
+- **Kit do cliente**: escolhe vários documentos (procuração, contrato, justiça gratuita,
+  declarações…), cola os dados do cliente uma vez e gera todos. Cada um pode ser visto e
+  baixado em Word ou PDF; ou tudo de uma vez em Word (.zip), PDFs separados (.zip) ou um
+  PDF único.
+- **Outro documento para este cliente**: depois de gerar, volta à escolha do documento
+  com os dados já preenchidos (sem colar o WhatsApp de novo).
+- **Contrato de honorários**: o valor da parcela é calculado a partir do total, da
+  entrada e do número de parcelas (pode ser digitado à mão). A tela mostra a tabela de
+  pagamento com as datas e avisa se a soma não fecha com o total, com opção de ajustar a
+  entrada. Sem data da 1ª parcela, ela vence um mês após a entrada, sempre no mesmo dia
+  (entrada em 31/01 → 28/02, 31/03, 30/04…). Código: `src/parcelas.js`.
+
+## Publicações e prazos
+
+A aba **📰 Publicações** busca as intimações do DJEN pela OAB e mostra o prazo de cada
+uma, em dias úteis: publicação no 1º dia útil após a disponibilização, início no dia útil
+seguinte (Lei 11.419/2006, art. 4º), sem fins de semana, feriados nacionais, Carnaval,
+Sexta-feira Santa, Corpus Christi e com os prazos suspensos de 20/12 a 20/01 (CPC, art.
+220). O número de dias é lido no texto ("prazo de 15 (quinze) dias"); sem isso, vale o
+padrão (5 dias, CPC, art. 218, § 3º), que pode ser trocado. Cada publicação aceita outro
+prazo e "em dobro". Feriados locais e suspensões do tribunal são cadastrados na própria
+aba. A lista pode ser ordenada por vencimento e destaca os prazos vencidos ou que vencem
+em até 3 dias úteis. É uma estimativa: confira antes. Código: `src/prazos.js`.
+
 ## Conversor de arquivos
 
 A aba **🔄 Converter** faz as conversões do dia a dia:
@@ -56,6 +82,19 @@ E as ferramentas de PDF:
 - **Girar**: miniaturas das páginas; clique para girar cada uma, ou gire todas.
 - **Numerar**: "Página 1 de 10", "1", "1/10" ou "Fls. 1", na posição escolhida, começando
   em qualquer número e, se quiser, sem numerar a capa. Funciona em páginas deitadas.
+
+**Várias modificações no mesmo documento:** depois de cada etapa aparece "Fazer outra
+modificação neste arquivo", que leva o resultado direto para outra função (por exemplo,
+Juntar → Numerar → Comprimir), sem escolher o arquivo de novo; o app mostra as etapas já
+feitas. Ao trocar de função, os arquivos que servem para ela continuam na lista. Com
+"Baixar o resultado automaticamente" desmarcado, nada é baixado nas etapas
+intermediárias: o resultado final é baixado no botão ⬇.
+
+- **Organizar**: miniaturas das páginas para arrastar (ou mover com as setas) e excluir.
+- **Assinatura**: coloca uma imagem (assinatura escaneada, carimbo, rubrica) na última,
+  na primeira, em todas ou em páginas escolhidas; a imagem é arrastada sobre a página e o
+  fundo branco do papel pode ser retirado. Não é assinatura digital (ICP-Brasil/gov.br).
+- **Senha**: protege o PDF com senha (AES-256), com opção de bloquear impressão e cópia.
 
 PDFs protegidos contra edição entram como imagem (com aviso). Se o PDF tiver assinatura
 digital, o app avisa que o arquivo novo não mantém a validade da assinatura.

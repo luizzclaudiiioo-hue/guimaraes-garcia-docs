@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { baixar } from "./arquivoLocal.js";
+import { baixar as baixarArquivo } from "./arquivoLocal.js";
 import { docxParaPdf } from "./PreviaDocumento.jsx";
 import { imagensParaPdf, nomeBase, pdfParaImagens, pdfParaWord } from "./conversoes.js";
-import { FORMATOS, NIVEIS, POSICOES, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, separarPdf } from "./ferramentasPdf.js";
+import { FORMATOS, NIVEIS, POSICOES, carimbarPdf, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, organizarPdf, paginasEscolhidas, prepararCarimbo, previaPagina, protegerPdf, separarPdf } from "./ferramentasPdf.js";
 
 const GOLD = "#9a6e1e";
 const GOLD_L = "#b8891f";
@@ -18,6 +18,9 @@ const MODOS = [
   { id: "separar", grupo: "pdf", de: "PDF", icone: "✂️", titulo: "Separar", botao: "Separar", desc: "Extrai páginas ou divide o PDF em partes: por intervalo de páginas, a cada tantas páginas ou por tamanho máximo.", aceita: ".pdf,application/pdf", varios: false },
   { id: "girar", grupo: "pdf", de: "PDF", icone: "🔃", titulo: "Girar", botao: "Salvar PDF girado", desc: "Gira páginas que estão de lado ou de cabeça para baixo. Clique na página para girá-la.", aceita: ".pdf,application/pdf", varios: false },
   { id: "numerar", grupo: "pdf", de: "PDF", icone: "🔢", titulo: "Numerar", botao: "Numerar páginas", desc: "Coloca o número da página nas folhas do PDF.", aceita: ".pdf,application/pdf", varios: true },
+  { id: "organizar", grupo: "pdf", de: "PDF", icone: "🗂️", titulo: "Organizar", botao: "Salvar nova ordem", desc: "Muda a ordem das páginas (arraste ou use as setas) e exclui as que não servem.", aceita: ".pdf,application/pdf", varios: false },
+  { id: "carimbo", grupo: "pdf", de: "PDF", icone: "✒️", titulo: "Assinatura", botao: "Aplicar no PDF", desc: "Coloca uma imagem (assinatura escaneada, carimbo, rubrica) nas páginas que você escolher. Arraste a imagem sobre a página para posicioná-la.", aceita: ".pdf,application/pdf", varios: false },
+  { id: "senha", grupo: "pdf", de: "PDF", icone: "🔒", titulo: "Senha", botao: "Proteger com senha", desc: "Gera o PDF com senha para abrir. Opcionalmente bloqueia impressão e cópia do texto.", aceita: ".pdf,application/pdf", varios: true },
 ];
 
 const sLabel = { display: "block", fontSize: 11, color: "#555555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
@@ -43,15 +46,19 @@ function motivoRecusa(modo, f) {
   return "um PDF";
 }
 
-async function baixarVarios(lista, nomeZip) {
-  if (lista.length === 1) { baixar(lista[0].blob, lista[0].nome); return lista[0].nome; }
+async function baixarVariosArquivos(lista, nomeZip) {
+  if (lista.length === 1) { baixarArquivo(lista[0].blob, lista[0].nome); return lista[0].nome; }
   // O navegador bloqueia muitos downloads seguidos: vários arquivos vão num .zip.
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
   lista.forEach((x) => zip.file(x.nome, x.blob));
-  baixar(await zip.generateAsync({ type: "blob" }), nomeZip);
+  baixarArquivo(await zip.generateAsync({ type: "blob" }), nomeZip);
   return `${nomeZip} (${lista.length} arquivos)`;
 }
+
+const TIPO = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", jpg: "image/jpeg", zip: "application/zip" };
+const comoArquivo = (g) => new File([g.blob], g.nome, { type: TIPO[g.nome.split(".").pop().toLowerCase()] || g.blob.type });
+const novoItem = (f) => ({ id: Math.random().toString(36).slice(2), f });
 
 const sCampo = { padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13 };
 
@@ -84,6 +91,30 @@ export default function Conversor() {
   const [inicio, setInicio] = useState("1");
   const [pularPrimeira, setPularPrimeira] = useState(false);
   const [tamNum, setTamNum] = useState(10);
+  // Organizar: ordem das páginas (índices do original) e as excluídas
+  const [ordem, setOrdem] = useState([]);
+  const [excluidas, setExcluidas] = useState({});
+  const [arrastada, setArrastada] = useState(null);
+  // Assinatura / carimbo
+  const [carimbo, setCarimbo] = useState(null); // { arquivo, blob, url, largura, altura }
+  const [tirarFundo, setTirarFundo] = useState(true);
+  const [pagPrevia, setPagPrevia] = useState(1);
+  const [previa, setPrevia] = useState(null);
+  const [posCar, setPosCar] = useState({ x: 0.6, y: 0.78, largura: 0.25 });
+  const [qualPag, setQualPag] = useState("ultima");
+  const [intervaloCar, setIntervaloCar] = useState("");
+  const arrasto = useRef(null);
+  const entradaCarimbo = useRef(null);
+  // Senha
+  const [senha, setSenha] = useState("");
+  const [senha2, setSenha2] = useState("");
+  const [verSenha, setVerSenha] = useState(false);
+  const [imprimir, setImprimir] = useState(true);
+  const [copiar, setCopiar] = useState(true);
+  // Várias modificações no mesmo documento: o resultado de uma etapa pode seguir para outra.
+  const [gerados, setGerados] = useState([]); // [{ nome, blob }] da última etapa
+  const [etapas, setEtapas] = useState([]); // nomes das etapas já feitas neste documento
+  const [baixarAuto, setBaixarAuto] = useState(() => localStorage.getItem("conversor.baixarAuto") !== "nao");
   const entrada = useRef(null);
   const m = MODOS.find((x) => x.id === modo);
   const unico = arquivos[0]?.f;
@@ -93,7 +124,9 @@ export default function Conversor() {
     setTotalPags(null);
     setMinis([]);
     setGiros([]);
-    if (!unico || (modo !== "separar" && modo !== "girar")) return;
+    setOrdem([]);
+    setExcluidas({});
+    if (!unico || (modo !== "separar" && modo !== "girar" && modo !== "organizar")) return;
     let vivo = true;
     const urls = [];
     if (modo === "separar") contarPaginas(unico).then((n) => vivo && setTotalPags(n));
@@ -104,19 +137,84 @@ export default function Conversor() {
           urls.push(mi.url);
           if (!vivo) return;
           setMinis((a) => [...a, mi]);
-          if (i === 0) setGiros(new Array(total).fill(0));
+          if (i === 0) { setGiros(new Array(total).fill(0)); setOrdem(Array.from({ length: total }, (_, k) => k)); }
         },
       }).catch((e) => vivo && setResultado({ ok: [], avisos: [], erros: [e.message] }));
     }
     return () => { vivo = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [unico, modo]);
 
+  // Assinatura: imagem da página escolhida, para posicionar.
+  useEffect(() => {
+    if (modo !== "carimbo" || !unico) { setPrevia(null); return; }
+    let vivo = true, url = null;
+    previaPagina(unico, qualPag === "primeira" ? 1 : qualPag === "ultima" ? 99999 : pagPrevia, 420)
+      .then((r) => { url = r.url; if (vivo) setPrevia(r); else URL.revokeObjectURL(r.url); })
+      .catch((e) => vivo && setResultado({ ok: [], avisos: [], erros: [e.message] }));
+    return () => { vivo = false; if (url) URL.revokeObjectURL(url); };
+  }, [unico, modo, pagPrevia, qualPag]);
+
+  // Assinatura: refaz a imagem quando muda a opção de tirar o fundo branco.
+  useEffect(() => {
+    if (!carimbo?.arquivo) return;
+    let vivo = true;
+    prepararCarimbo(carimbo.arquivo, { tirarFundo }).then((c) => {
+      if (!vivo) { URL.revokeObjectURL(c.url); return; }
+      setCarimbo((ant) => { if (ant?.url) URL.revokeObjectURL(ant.url); return { ...c, arquivo: carimbo.arquivo }; });
+    }).catch((e) => setResultado({ ok: [], avisos: [], erros: [e.message] }));
+    return () => { vivo = false; };
+  }, [carimbo?.arquivo, tirarFundo]);
+
+  // Arrasta a assinatura sobre a página (mouse, caneta ou dedo).
+  function moverCarimbo(e) {
+    const a = arrasto.current;
+    if (!a) return;
+    const r = a.caixa.getBoundingClientRect();
+    const alturaFr = (posCar.largura * r.width * (carimbo.altura / carimbo.largura)) / r.height;
+    setPosCar((p) => ({
+      ...p,
+      x: Math.min(Math.max(0, a.x0 + (e.clientX - a.cx) / r.width), 1 - p.largura),
+      y: Math.min(Math.max(0, a.y0 + (e.clientY - a.cy) / r.height), Math.max(0, 1 - alturaFr)),
+    }));
+  }
+
+  function moverPagina(de, para) {
+    setOrdem((o) => {
+      if (para < 0 || para >= o.length || de === para) return o;
+      const n = [...o];
+      const [x] = n.splice(de, 1);
+      n.splice(para, 0, x);
+      return n;
+    });
+  }
+
+  // Ao trocar de função, os arquivos que servem para a nova função continuam na lista.
   function trocarModo(id) {
     if (convertendo) return;
+    const nm = MODOS.find((x) => x.id === id);
+    const ficam = arquivos.filter((a) => confere(id, a.f));
     setModo(id);
-    setArquivos([]);
+    setArquivos(nm.varios ? ficam : ficam.slice(0, 1));
+    if (!ficam.length) setEtapas([]);
     setResultado(null);
+    setGerados([]);
     setProgresso("");
+  }
+
+  // Leva o resultado da última etapa para outra função, sem escolher o arquivo de novo.
+  function continuarCom(id) {
+    const nm = MODOS.find((x) => x.id === id);
+    const fs = gerados.map(comoArquivo).filter((f) => confere(id, f));
+    setModo(id);
+    setArquivos((nm.varios ? fs : fs.slice(0, 1)).map(novoItem));
+    setResultado(null);
+    setGerados([]);
+    setProgresso("");
+  }
+
+  function mudarBaixarAuto(v) {
+    setBaixarAuto(v);
+    localStorage.setItem("conversor.baixarAuto", v ? "sim" : "nao");
   }
 
   function adicionar(lista) {
@@ -124,9 +222,10 @@ export default function Conversor() {
     const validos = todos.filter((f) => confere(modo, f));
     const recusados = todos.filter((f) => !confere(modo, f));
     setResultado(recusados.length ? { ok: [], avisos: [], erros: recusados.map((f) => `"${f.name}" não é ${motivoRecusa(modo, f)}.`) } : null);
-    const novos = validos.map((f) => ({ id: Math.random().toString(36).slice(2), f }));
+    const novos = validos.map(novoItem);
+    if (novos.length) { setEtapas([]); setGerados([]); }
     if (!m.varios) { if (novos.length) setArquivos(novos.slice(0, 1)); }
-    else setArquivos((a) => [...a, ...novos]);
+    else setArquivos((a) => [...a, ...novos.filter((n) => !a.some((x) => x.f.name === n.f.name && x.f.size === n.f.size && x.f.lastModified === n.f.lastModified))]);
   }
 
   function mover(i, d) {
@@ -137,8 +236,16 @@ export default function Conversor() {
     if (!arquivos.length || convertendo) return;
     setConvertendo(true);
     setResultado(null);
-    const ok = [], erros = [], avisos = [];
+    setGerados([]);
+    const ok = [], erros = [], avisos = [], feitos = [];
     const fs = arquivos.map((a) => a.f);
+    // Guarda cada arquivo gerado (para continuar com ele) e baixa, se estiver no automático.
+    const baixar = (blob, nome) => { feitos.push({ blob, nome }); if (baixarAuto) baixarArquivo(blob, nome); };
+    const baixarVarios = async (lista, nomeZip) => {
+      feitos.push(...lista);
+      if (!baixarAuto) return lista.length === 1 ? lista[0].nome : `${lista.length} arquivos`;
+      return baixarVariosArquivos(lista, nomeZip);
+    };
     try {
       if (modo === "img-pdf") {
         const grupos = umPdf ? [fs] : fs.map((f) => [f]);
@@ -155,6 +262,7 @@ export default function Conversor() {
             setProgresso(`Abrindo "${f.name}"…`);
             const imgs = await pdfParaImagens(f, { dpi, aoProgredir: (t) => setProgresso(`${f.name}: ${t}`) });
             if (imgs.length === 1) { baixar(imgs[0].blob, imgs[0].nome); ok.push(imgs[0].nome); }
+            else if (!baixarAuto) { feitos.push(...imgs); ok.push(`${imgs.length} imagens de "${f.name}"`); }
             else {
               // Várias páginas: um .zip com as imagens (o navegador bloqueia muitos downloads seguidos).
               setProgresso(`${f.name}: juntando as ${imgs.length} imagens num .zip…`);
@@ -162,7 +270,8 @@ export default function Conversor() {
               const zip = new JSZip();
               imgs.forEach((x) => zip.file(x.nome, x.blob));
               const nome = `${nomeBase(f.name)}-imagens.zip`;
-              baixar(await zip.generateAsync({ type: "blob" }), nome);
+              feitos.push(...imgs);
+              if (baixarAuto) baixarArquivo(await zip.generateAsync({ type: "blob" }), nome);
               ok.push(`${nome} (${imgs.length} imagens)`);
             }
           } catch (e) { erros.push(e.message); }
@@ -209,6 +318,38 @@ export default function Conversor() {
         baixar(r.blob, nome);
         ok.push(nome);
         avisos.push(...r.avisos);
+      } else if (modo === "organizar") {
+        const nova = ordem.filter((i) => !excluidas[i]);
+        if (nova.every((v, k) => v === k) && nova.length === ordem.length) throw new Error("Nada mudou: arraste páginas para mudar a ordem ou exclua alguma antes de salvar.");
+        setProgresso("Gravando o PDF…");
+        const r = await organizarPdf(fs[0], nova);
+        const nome = `${nomeBase(fs[0].name)}-organizado.pdf`;
+        baixar(r.blob, nome);
+        ok.push(`${nome} (${nova.length} página${nova.length > 1 ? "s" : ""})`);
+        avisos.push(...r.avisos);
+      } else if (modo === "carimbo") {
+        if (!carimbo) throw new Error("Escolha a imagem da assinatura ou do carimbo.");
+        const total = previa?.total || (await contarPaginas(fs[0])) || 1;
+        const paginas = paginasEscolhidas(qualPag, intervaloCar, total);
+        setProgresso("Aplicando…");
+        const r = await carimbarPdf(fs[0], carimbo, { paginas, pos: posCar });
+        const nome = `${nomeBase(fs[0].name)}-assinado.pdf`;
+        baixar(r.blob, nome);
+        ok.push(`${nome} (em ${paginas.length} página${paginas.length > 1 ? "s" : ""})`);
+        avisos.push(...r.avisos);
+      } else if (modo === "senha") {
+        if (senha !== senha2) throw new Error("As duas senhas não são iguais.");
+        for (const f of fs) {
+          try {
+            setProgresso(`${f.name}: protegendo…`);
+            const r = await protegerPdf(f, { senha, imprimir, copiar });
+            const nome = `${nomeBase(f.name)}-protegido.pdf`;
+            baixar(r.blob, nome);
+            ok.push(nome);
+            avisos.push(...r.avisos);
+          } catch (e) { erros.push(e.message || String(e)); }
+        }
+        if (ok.length) avisos.push("Guarde a senha: sem ela não é possível abrir o PDF, e o app não tem como recuperá-la.");
       } else if (modo === "numerar") {
         for (const f of fs) {
           try {
@@ -237,6 +378,8 @@ export default function Conversor() {
       setConvertendo(false);
       setProgresso("");
       setResultado({ ok, erros, avisos });
+      setGerados(feitos);
+      if (feitos.length) setEtapas((e) => [...e, m.grupo ? m.titulo : `${m.de} → ${m.para}`]);
       if (ok.length && !erros.length && m.varios) setArquivos([]);
     }
   }
@@ -351,6 +494,15 @@ export default function Conversor() {
             <input type="number" min={1} value={inicio} onChange={(e) => setInicio(e.target.value)} style={{ ...sCampo, width: 60 }} /></label>
           <label style={sOpcao}><input type="checkbox" checked={pularPrimeira} onChange={(e) => setPularPrimeira(e.target.checked)} /> Não numerar a 1ª página (capa)</label>
         </>}
+        {modo === "senha" && <>
+          <label style={sOpcao}>Senha:
+            <input type={verSenha ? "text" : "password"} value={senha} onChange={(e) => setSenha(e.target.value)} autoComplete="new-password" style={{ ...sCampo, width: 140 }} /></label>
+          <label style={sOpcao}>Repita:
+            <input type={verSenha ? "text" : "password"} value={senha2} onChange={(e) => setSenha2(e.target.value)} autoComplete="new-password" style={{ ...sCampo, width: 140, borderColor: senha2 && senha2 !== senha ? "#c0392b" : undefined }} /></label>
+          <label style={sOpcao}><input type="checkbox" checked={verSenha} onChange={(e) => setVerSenha(e.target.checked)} /> Mostrar</label>
+          <label style={sOpcao}><input type="checkbox" checked={imprimir} onChange={(e) => setImprimir(e.target.checked)} /> Permitir imprimir</label>
+          <label style={sOpcao}><input type="checkbox" checked={copiar} onChange={(e) => setCopiar(e.target.checked)} /> Permitir copiar o texto</label>
+        </>}
         {modo === "pdf-word" && (
           <label style={sOpcao}>Resultado:
             <select value={modoWord} onChange={(e) => setModoWord(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
@@ -360,6 +512,82 @@ export default function Conversor() {
           </label>
         )}
       </div>
+
+      {modo === "organizar" && unico && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#333" }}>
+            {ordem.length - Object.keys(excluidas).length} de {ordem.length} páginas · arraste para mudar a ordem
+            {(Object.keys(excluidas).length > 0 || ordem.some((v, k) => v !== k)) && <button style={{ ...sMini, border: "none", textDecoration: "underline", color: GOLD }} onClick={() => { setOrdem((o) => [...o].sort((a, b) => a - b)); setExcluidas({}); }}>desfazer</button>}
+            {minis.length < ordem.length && <span style={{ color: "#888" }}>carregando páginas… {minis.length}/{ordem.length}</span>}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(124px, 1fr))", gap: 8, maxHeight: 520, overflowY: "auto", padding: 2 }}>
+            {ordem.map((orig, pos) => {
+              const mi = minis[orig];
+              const fora = !!excluidas[orig];
+              return (
+                <div key={orig} draggable onDragStart={() => setArrastada(pos)} onDragEnd={() => setArrastada(null)}
+                  onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (arrastada !== null) moverPagina(arrastada, pos); setArrastada(null); }}
+                  style={{ textAlign: "center", background: fora ? "rgba(138,58,26,0.08)" : "rgba(255,255,255,0.7)", border: `1px solid ${arrastada === pos ? GOLD : fora ? "rgba(138,58,26,0.35)" : "rgba(0,0,0,0.08)"}`, borderRadius: 8, padding: 6, cursor: "grab", opacity: arrastada === pos ? 0.5 : 1 }}>
+                  <div style={{ height: 122, display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+                    {mi ? <img src={mi.url} alt={`Página ${orig + 1}`} draggable={false} style={{ maxWidth: 112, maxHeight: 112, boxShadow: "0 1px 4px rgba(0,0,0,0.25)", opacity: fora ? 0.3 : 1 }} /> : <span style={{ color: "#aaa", fontSize: 12 }}>…</span>}
+                    {fora && <span style={{ position: "absolute", color: "#8a3a1a", fontWeight: 700, fontSize: 13 }}>EXCLUÍDA</span>}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 3, fontSize: 12, color: "#555" }}>
+                    <button style={sMini} disabled={pos === 0} onClick={() => moverPagina(pos, pos - 1)} title="Mover para antes">←</button>
+                    <span title={`Página ${orig + 1} do original`}>{pos + 1}</span>
+                    <button style={sMini} disabled={pos === ordem.length - 1} onClick={() => moverPagina(pos, pos + 1)} title="Mover para depois">→</button>
+                    <button style={{ ...sMini, color: fora ? "#2f5a2f" : "#8a3a1a" }} onClick={() => setExcluidas((x) => { const n = { ...x }; if (n[orig]) delete n[orig]; else n[orig] = true; return n; })} title={fora ? "Manter a página" : "Excluir a página"}>{fora ? "↩" : "🗑"}</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {modo === "carimbo" && unico && (
+        <div style={{ marginTop: 14, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
+          <div style={{ flex: "1 1 220px", display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
+            <div>
+              <button style={{ ...sMini, padding: "6px 12px", fontSize: 13, background: "#fff" }} onClick={() => entradaCarimbo.current?.click()}>
+                {carimbo ? "Trocar imagem" : "📎 Escolher a imagem da assinatura/carimbo"}
+              </button>
+              <input ref={entradaCarimbo} type="file" accept="image/*" style={{ display: "none" }}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setCarimbo((c) => ({ ...(c || {}), arquivo: f })); }} />
+            </div>
+            <label style={sOpcao}><input type="checkbox" checked={tirarFundo} onChange={(e) => setTirarFundo(e.target.checked)} /> Tirar o fundo branco (assinatura no papel)</label>
+            <label style={sOpcao}>Tamanho:
+              <input type="range" min={0.06} max={0.7} step={0.01} value={posCar.largura} onChange={(e) => setPosCar((p) => ({ ...p, largura: Number(e.target.value), x: Math.min(p.x, 1 - Number(e.target.value)) }))} style={{ flex: 1 }} /></label>
+            <label style={sOpcao}>Aplicar em:
+              <select value={qualPag} onChange={(e) => setQualPag(e.target.value)} style={sCampo}>
+                <option value="ultima">Última página</option>
+                <option value="primeira">Primeira página</option>
+                <option value="todas">Todas as páginas</option>
+                <option value="intervalo">Páginas escolhidas</option>
+              </select>
+            </label>
+            {qualPag === "intervalo" && <label style={sOpcao}>Páginas:
+              <input type="text" value={intervaloCar} placeholder="ex.: 1, 3-5" onChange={(e) => setIntervaloCar(e.target.value)} style={{ ...sCampo, width: 120 }} /></label>}
+            {(qualPag === "intervalo" || qualPag === "todas") && previa && <label style={sOpcao}>Ver a página
+              <input type="number" min={1} max={previa.total} value={pagPrevia} onChange={(e) => setPagPrevia(Math.max(1, Number(e.target.value) || 1))} style={{ ...sCampo, width: 56 }} /> de {previa.total}</label>}
+            <p style={{ color: "#777", fontSize: 12, margin: 0, lineHeight: 1.5 }}>Arraste a imagem sobre a página. A mesma posição vale para todas as páginas escolhidas.</p>
+          </div>
+          <div style={{ flex: "0 0 auto" }}>
+            {previa ? (
+              <div data-testid="caixa-carimbo"
+                style={{ position: "relative", width: previa.largura, aspectRatio: `${previa.largura} / ${previa.altura}`, boxShadow: "0 1px 6px rgba(0,0,0,0.3)", touchAction: "none", userSelect: "none", maxWidth: "100%" }}
+                onPointerMove={moverCarimbo} onPointerUp={() => { arrasto.current = null; }} onPointerLeave={() => { arrasto.current = null; }}>
+                <img src={previa.url} alt="Página" draggable={false} style={{ width: "100%", height: "100%", display: "block" }} />
+                {carimbo?.url && (
+                  <img src={carimbo.url} alt="Assinatura" draggable={false}
+                    onPointerDown={(e) => { e.preventDefault(); e.currentTarget.parentElement.setPointerCapture?.(e.pointerId); arrasto.current = { caixa: e.currentTarget.parentElement, cx: e.clientX, cy: e.clientY, x0: posCar.x, y0: posCar.y }; }}
+                    style={{ position: "absolute", left: `${posCar.x * 100}%`, top: `${posCar.y * 100}%`, width: `${posCar.largura * 100}%`, cursor: "move", outline: `1px dashed ${GOLD}` }} />
+                )}
+              </div>
+            ) : <div style={{ width: 300, height: 420, display: "flex", alignItems: "center", justifyContent: "center", color: "#888", fontSize: 13, background: "rgba(0,0,0,0.04)", borderRadius: 6 }}>carregando a página…</div>}
+          </div>
+        </div>
+      )}
 
       {modo === "girar" && unico && (
         <div style={{ marginTop: 14 }}>
@@ -392,6 +620,14 @@ export default function Conversor() {
         </div>
       )}
 
+      <label style={{ ...sOpcao, marginTop: 14, fontSize: 12, color: "#555" }}>
+        <input type="checkbox" checked={baixarAuto} onChange={(e) => mudarBaixarAuto(e.target.checked)} />
+        Baixar o resultado automaticamente {baixarAuto ? "" : "(desmarcado: você baixa só no final, depois de todas as modificações)"}
+      </label>
+      {etapas.length > 0 && arquivos.length > 0 && !resultado && (
+        <p style={{ fontSize: 12, color: "#777", margin: "8px 0 0" }}>Continuando com o resultado de: {etapas.join(" → ")}</p>
+      )}
+
       <button onClick={converter} disabled={!arquivos.length || convertendo} style={sBtn(!arquivos.length || convertendo)}>
         {convertendo ? "⏳ Processando…" : m.grupo ? m.botao : `Converter para ${m.para}`}
       </button>
@@ -401,9 +637,38 @@ export default function Conversor() {
         <div style={{ marginTop: 14, fontSize: 13, lineHeight: 1.55 }}>
           {resultado.ok.length > 0 && (
             <div style={{ background: "rgba(74,122,74,0.12)", border: "1px solid rgba(74,122,74,0.3)", borderRadius: 8, padding: "10px 12px", color: "#2f5a2f", marginBottom: 8 }}>
-              ✅ Baixado{resultado.ok.length > 1 ? "s" : ""}: {resultado.ok.join(", ")}
+              ✅ {baixarAuto ? `Baixado${resultado.ok.length > 1 ? "s" : ""}` : "Pronto"}: {resultado.ok.join(", ")}
+              {gerados.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                  {gerados.length > 1 && <button style={sMini} onClick={() => baixarVariosArquivos(gerados, `${nomeBase(gerados[0].nome)}-arquivos.zip`)}>⬇ Baixar tudo (.zip)</button>}
+                  {gerados.slice(0, 12).map((g, i) => (
+                    <button key={i} style={sMini} onClick={() => baixarArquivo(g.blob, g.nome)} title="Baixar este arquivo">⬇ {g.nome}</button>
+                  ))}
+                  {gerados.length > 12 && <span style={{ fontSize: 12 }}>e mais {gerados.length - 12}…</span>}
+                </div>
+              )}
             </div>
           )}
+          {gerados.length > 0 && (() => {
+            const fs = gerados.map(comoArquivo);
+            const destinos = MODOS.filter((x) => fs.some((f) => confere(x.id, f)));
+            if (!destinos.length) return null;
+            return (
+              <div style={{ background: "rgba(154,110,30,0.08)", border: `1px solid rgba(154,110,30,0.35)`, borderRadius: 8, padding: "10px 12px", marginBottom: 8, color: "#4a3a1a" }}>
+                <div style={{ marginBottom: 6 }}>
+                  <b>Fazer outra modificação {fs.length > 1 ? "nesses arquivos" : "neste arquivo"}:</b>
+                  {etapas.length > 0 && <span style={{ color: "#777", fontSize: 12 }}> · já feito: {etapas.join(" → ")}</span>}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {destinos.map((x) => (
+                    <button key={x.id} onClick={() => continuarCom(x.id)} style={{ ...sMini, background: "#fff", padding: "4px 10px", fontSize: 13 }}>
+                      {x.icone} {x.grupo ? x.titulo : `${x.de} → ${x.para}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {resultado.avisos.map((a, i) => (
             <div key={i} style={{ background: "#fdf3dc", border: "1px solid #e4cf9c", borderRadius: 8, padding: "8px 12px", color: "#5a4210", marginBottom: 6 }}>⚠️ {a}</div>
           ))}
@@ -420,6 +685,10 @@ export default function Conversor() {
             ? (modoWord === "original"
               ? "Cada página do PDF entra no Word exatamente como é, com timbre, carimbos, assinaturas e imagens. O texto não fica editável. A conversão é feita no seu navegador."
               : "O Word sai com o texto, negrito, itálico, alinhamento, tabelas, imagens e campos preenchidos do PDF, para editar; páginas escaneadas entram como imagem. A diagramação pode mudar um pouco: confira antes de usar.")
+            : modo === "senha"
+              ? "O PDF é protegido com criptografia AES-256: só abre com a senha. Guarde a senha — o app não a guarda e não tem como recuperá-la. Feito no seu navegador."
+            : modo === "carimbo"
+              ? "A imagem é colocada sobre a página, como um carimbo. Não é assinatura digital (ICP-Brasil/gov.br): para isso, assine o PDF final no assinador do certificado. Feito no seu navegador."
             : modo === "comprimir"
               ? "Reduz as fotos e digitalizações dentro do PDF; texto, timbre e carimbos continuam iguais. \"Transformar as páginas em imagem\" só é usado se o tamanho pedido não for alcançado de outro jeito. Feito no seu navegador."
               : m.grupo

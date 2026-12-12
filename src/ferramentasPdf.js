@@ -379,3 +379,109 @@ export async function numerarPaginas(arquivo, { formato = "pagina-de", posicao =
   aoProgredir?.("Gravando…");
   return { blob: await salvar(doc), avisos };
 }
+
+// ---------- 6. Organizar páginas ----------
+// ordem: índices (base 0) das páginas do original, na nova ordem; as que faltam são excluídas.
+export async function organizarPdf(arquivo, ordem) {
+  if (!ordem.length) throw new Error("Todas as páginas foram excluídas: deixe pelo menos uma.");
+  const { doc, avisos } = await carregarPdf(arquivo);
+  return { blob: await montar(doc, ordem), avisos };
+}
+
+// ---------- 7. Carimbo / assinatura ----------
+// Imagem da página para posicionar o carimbo na tela. Devolve { url, largura, altura, total }.
+export async function previaPagina(arquivo, numero, largura = 420) {
+  const doc = await abrirPdf(arquivo);
+  try {
+    const n = Math.min(Math.max(1, numero), doc.numPages);
+    const pag = await doc.getPage(n);
+    const vp = pag.getViewport({ scale: 1 });
+    const canvas = await desenharPagina(pag, largura / vp.width);
+    const r = { url: URL.createObjectURL(await canvasParaBlob(canvas, "image/jpeg", 0.8)), largura: canvas.width, altura: canvas.height, total: doc.numPages };
+    canvas.width = canvas.height = 0;
+    pag.cleanup();
+    return r;
+  } finally {
+    doc.fechar();
+  }
+}
+
+// Prepara a imagem do carimbo: PNG, com o fundo branco (papel da assinatura escaneada ou
+// fotografada) transparente, se pedido. Devolve { blob, url, largura, altura }.
+export async function prepararCarimbo(imagem, { tirarFundo = true } = {}) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(imagem, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error(`Não foi possível abrir "${imagem.name}". Use JPG ou PNG.`);
+  }
+  const red = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * red);
+  canvas.height = Math.round(bmp.height * red);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close?.();
+  if (tirarFundo) {
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = px.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const claro = Math.min(d[i], d[i + 1], d[i + 2]);
+      // Branco e quase branco somem; tons claros ficam semitransparentes (borda suave).
+      if (claro > 225) d[i + 3] = 0;
+      else if (claro > 180) d[i + 3] = Math.round(d[i + 3] * (225 - claro) / 45);
+    }
+    ctx.putImageData(px, 0, 0);
+  }
+  const blob = await canvasParaBlob(canvas, "image/png");
+  return { blob, url: URL.createObjectURL(blob), largura: canvas.width, altura: canvas.height };
+}
+
+// Quais páginas: "todas", "primeira", "ultima" ou um intervalo ("1-3, 5"). Base 0.
+export function paginasEscolhidas(qual, intervalo, total) {
+  if (qual === "todas") return Array.from({ length: total }, (_, i) => i);
+  if (qual === "primeira") return [0];
+  if (qual === "ultima") return [total - 1];
+  return [...new Set(lerIntervalos(intervalo, total).flat())];
+}
+
+// pos: { x, y, largura } em frações da página como ela aparece na tela (x/y do canto
+// superior esquerdo da imagem). Funciona também em páginas deitadas.
+export async function carimbarPdf(arquivo, carimbo, { paginas, pos }) {
+  const { degrees } = await pdfLib();
+  const { doc, avisos } = await carregarPdf(arquivo);
+  const img = await doc.embedPng(await carimbo.blob.arrayBuffer());
+  const pags = doc.getPages();
+  for (const i of paginas) {
+    const p = pags[i];
+    if (!p) continue;
+    const caixa = p.getCropBox();
+    const rot = ((p.getRotation().angle % 360) + 360) % 360;
+    const [vw, vh] = rot % 180 ? [caixa.height, caixa.width] : [caixa.width, caixa.height];
+    const w = pos.largura * vw;
+    const h = w * (carimbo.altura / carimbo.largura);
+    const vx = pos.x * vw;
+    const vy = vh - pos.y * vh - h; // canto inferior esquerdo, com y para cima
+    const { x, y, width: W, height: H } = caixa;
+    const [ux, uy] = rot === 90 ? [x + W - vy, y + vx] : rot === 180 ? [x + W - vx, y + H - vy] : rot === 270 ? [x + vy, y + H - vx] : [x + vx, y + vy];
+    p.translateContent(0, 0);
+    p.drawImage(img, { x: ux, y: uy, width: w, height: h, rotate: degrees(rot) });
+  }
+  return { blob: await salvar(doc), avisos };
+}
+
+// ---------- 8. Proteger com senha ----------
+// AES-256. Quem tiver a senha abre e lê; imprimir e copiar texto podem ser bloqueados.
+export async function protegerPdf(arquivo, { senha, imprimir = true, copiar = true } = {}) {
+  if (!senha || senha.length < 4) throw new Error("A senha precisa ter pelo menos 4 caracteres.");
+  const { doc: original, avisos } = await carregarPdf(arquivo);
+  const { PDFDocument } = await import("@cantoo/pdf-lib"); // versão do pdf-lib que criptografa
+  const doc = await PDFDocument.load(await original.save());
+  const dono = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+  doc.encrypt({
+    userPassword: senha,
+    ownerPassword: dono,
+    permissions: { printing: imprimir ? "highResolution" : false, copying: copiar, modifying: false, annotating: false, fillingForms: true, contentAccessibility: true, documentAssembly: false },
+  });
+  return { blob: blobPdf(await doc.save()), avisos };
+}
