@@ -23,12 +23,12 @@ function dataBR(s) {
 }
 
 export const ATALHOS_DOCS = [
-  { id: "kit", icone: "📦", nome: "Kit do cliente" },
   { id: "procuracao", icone: "📋", nome: "Procuração" },
   { id: "contrato", icone: "⚖️", nome: "Contrato" },
   { id: "declaracao", icone: "📝", nome: "Justiça gratuita" },
   { id: "habilitacao", icone: "🧾", nome: "Habilitação" },
   { id: "outros", icone: "📄", nome: "Outros" },
+  { id: "kit", icone: "🗂️", nome: "Pacote de documentos" },
 ];
 const ATALHOS_FERRAMENTAS = [
   { id: "texto", icone: "📝", nome: "Texto" },

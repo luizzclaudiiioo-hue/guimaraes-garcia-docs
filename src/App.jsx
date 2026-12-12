@@ -121,7 +121,6 @@ const MENU = [
   { id: "prazos", icone: "⏱", nome: "Prazos" },
   { id: "publicacoes", icone: "📰", nome: "Publicações" },
   { sec: "Clientes" },
-  { id: "kit", icone: "📦", nome: "Kit do cliente" },
   { id: "documentos", icone: "📄", nome: "Documentos" },
   { sec: "Ferramentas" },
   { id: "texto", icone: "📝", nome: "Texto" },
@@ -134,7 +133,6 @@ const CSS_LAYOUT = `
   body { margin: 0; background: #d4dbd4; }
   .lay { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; font-family: Georgia, serif; color: #2a2a2a; background: #d4dbd4; }
   .lay-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
-  .lay-side img { width: 100%; display: block; margin: 0 0 18px; }
   .lay-item { display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 9px 12px; margin-bottom: 3px; border: none; border-radius: 20px; background: transparent; color: #9a6e1e; font-size: 14px; font-family: sans-serif; cursor: pointer; text-align: left; }
   .lay-item:hover { background: rgba(154,110,30,0.10); }
   .lay-item.on { background: #9a6e1e; color: #fff; }
@@ -142,7 +140,9 @@ const CSS_LAYOUT = `
   .lay-badge { background: #8a3a1a; color: #fff; border-radius: 9px; font-size: 11px; padding: 1px 7px; }
   .lay-item.on .lay-badge { background: #fff; color: #9a6e1e; }
   .lay-main { padding: 24px 28px; min-width: 0; }
-  .lay-topo { display: none; }
+  /* Faixa do logotipo: ocupa toda a largura da página, acima do menu e do conteúdo. */
+  .lay-faixa { background: #eceee9; border-bottom: 2px solid #9a6e1e; padding: 14px 28px; }
+  .lay-faixa img { display: block; height: 64px; width: auto; max-width: 100%; object-fit: contain; }
   .lay-titulo { font-family: Georgia, serif; font-weight: normal; color: #5a4410; font-size: 22px; margin: 0 0 14px; }
   .lay-barra { display: none; }
   .ini-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; align-items: start; }
@@ -151,7 +151,7 @@ const CSS_LAYOUT = `
   @media (min-width: 761px) {
     .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); }
     .lay-compacto .lay-side { padding: 12px 6px; }
-    .lay-compacto .lay-side img, .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
+    .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
     .lay-compacto .lay-sec { font-size: 0; padding: 0; margin: 8px 6px; border-top: 1px solid rgba(154,110,30,0.25); }
     .lay-compacto .lay-item { justify-content: center; padding: 8px 0; font-size: 18px; position: relative; }
     .lay-compacto .lay-badge { position: absolute; top: 0; right: 0; font-size: 9px; padding: 0 4px; }
@@ -161,8 +161,8 @@ const CSS_LAYOUT = `
     .lay { grid-template-columns: 1fr; }
     .lay-side { display: none; }
     .lay-main { padding: 0 12px 84px; }
-    .lay-topo { display: block; margin: 0 -12px 14px; padding: 10px 12px; background: #eceee9; border-bottom: 1px solid rgba(154,110,30,0.2); }
-    .lay-topo img { display: block; max-width: 300px; width: 90%; margin: 0 auto; }
+    .lay-faixa { padding: 10px 12px; margin-bottom: 14px; }
+    .lay-faixa img { height: auto; width: 100%; }
     .lay-barra { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #eceee9; border-top: 1px solid rgba(154,110,30,0.3); padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); }
     .lay-barra button { flex: 1; background: none; border: none; color: #9a6e1e; font-size: 11px; font-family: sans-serif; padding: 2px 0; position: relative; cursor: pointer; }
     .lay-barra button span.ic { display: block; font-size: 19px; line-height: 1.3; }
@@ -184,7 +184,6 @@ function Navegacao({ aba, irPara }) {
   return (
     <>
       <aside className="lay-side">
-        <img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" />
         {MENU.map((m, i) => m.sec
           ? <div key={i} className="lay-sec">{m.sec}</div>
           : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)} title={m.nome}>
@@ -213,6 +212,11 @@ export default function App() {
   const [autenticado, setAutenticado] = useState(false);
   const [aba, setAba] = useState("inicio");
   const [conversorModo, setConversorModo] = useState("img-pdf");
+  // As telas já abertas continuam montadas (só escondidas): trocar pelo menu não perde o arquivo.
+  const [abertas, setAbertas] = useState(["inicio"]);
+  const [pedidoConversor, setPedidoConversor] = useState(null); // { id, modo, arquivos? }
+  const [recebidoEditor, setRecebidoEditor] = useState(null); // { id, file }
+  useEffect(() => { setAbertas((a) => (a.includes(aba) ? a : [...a, aba])); }, [aba]);
   const [senha, setSenha] = useState("");
   const [erroSenha, setErroSenha] = useState(false);
   const [tipo, setTipo] = useState(null);
@@ -408,7 +412,14 @@ export default function App() {
   }
   function abrirFerramenta(id) {
     if (id === "texto") return irPara("texto");
-    setConversorModo(id); setAba("conversor"); window.scrollTo(0, 0);
+    setConversorModo(id); setPedidoConversor({ id: Date.now(), modo: id }); setAba("conversor"); window.scrollTo(0, 0);
+  }
+  // Manda arquivos de uma tela para outra: destino "texto" (editor) ou uma função do conversor.
+  function enviarPara(arquivos, destino) {
+    if (!arquivos?.length) return;
+    if (destino === "texto") { setRecebidoEditor({ id: Date.now(), file: arquivos[0] }); setAba("texto"); }
+    else { setConversorModo(destino); setPedidoConversor({ id: Date.now(), modo: destino, arquivos }); setAba("conversor"); }
+    window.scrollTo(0, 0);
   }
 
   const camposCliente = [
@@ -434,37 +445,37 @@ export default function App() {
   return (
     <DadosProvider>
     <style>{CSS_LAYOUT}</style>
+    <header className="lay-faixa"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos · Advocacia Estratégica" /></header>
     <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
       <main className="lay-main">
-      <div className="lay-topo"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" /></div>
       <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto" }}>
 
         {TITULOS[aba] && <h1 className="lay-titulo">{TITULOS[aba]}</h1>}
 
         {aba === "inicio" && <Inicio irPara={irPara} abrirDocumento={abrirDocumento} abrirFerramenta={abrirFerramenta} />}
 
-        {aba === "prazos" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "20px 18px", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+        {abertas.includes("prazos") && (
+          <div hidden={aba !== "prazos"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "20px 18px", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Suspense fallback={carregandoAba}><Publicacoes modo="prazos" onIrPara={irPara} /></Suspense>
           </div>
         )}
 
-        {aba === "publicacoes" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+        {abertas.includes("publicacoes") && (
+          <div hidden={aba !== "publicacoes"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Suspense fallback={carregandoAba}><Publicacoes modo="publicacoes" onIrPara={irPara} onAbrirCalculadora={() => irPara("prazos")} /></Suspense>
           </div>
         )}
 
-        {aba === "conversor" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
-            <Suspense fallback={carregandoAba}><Conversor key={conversorModo} modoInicial={conversorModo} /></Suspense>
+        {abertas.includes("conversor") && (
+          <div hidden={aba !== "conversor"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+            <Suspense fallback={carregandoAba}><Conversor modoInicial={conversorModo} pedido={pedidoConversor} onAbrirNoEditor={(f) => enviarPara([f], "texto")} /></Suspense>
           </div>
         )}
 
-        {aba === "texto" && (
-          <div>
-            <Suspense fallback={carregandoAba}><EditorTexto /></Suspense>
+        {abertas.includes("texto") && (
+          <div hidden={aba !== "texto"}>
+            <Suspense fallback={carregandoAba}><EditorTexto recebido={recebidoEditor} onEnviar={enviarPara} /></Suspense>
           </div>
         )}
 
@@ -489,18 +500,9 @@ export default function App() {
                   <button onClick={resetar} style={{ background: "none", border: "none", padding: 0, color: GOLD, cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>trocar de cliente</button>
                 </div>
               )}
-              <button onClick={() => setEtapa("kit")}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", background: "linear-gradient(135deg, rgba(154,110,30,0.14), rgba(184,137,31,0.06))", border: `1px solid ${GOLD}`, borderRadius: 14, padding: "16px 18px", cursor: "pointer", marginBottom: 18, color: "#2a2a2a", fontFamily: "Georgia, serif" }}>
-                <span style={{ fontSize: 34 }}>📦</span>
-                <span>
-                  <span style={{ display: "block", fontSize: 16, fontWeight: "bold", color: GOLD }}>Kit do cliente</span>
-                  <span style={{ display: "block", fontSize: 12, color: "#555555", fontFamily: "sans-serif", lineHeight: 1.5, marginTop: 3 }}>Vários documentos de uma vez com os mesmos dados (ex.: procuração, contrato e justiça gratuita).</span>
-                </span>
-              </button>
-              <p style={{ textAlign: "center", color: "#555555", fontFamily: "sans-serif", fontSize: 14, marginTop: 0, marginBottom: 20 }}>Ou escolha um documento:</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-                {DOCUMENTOS.map((op) => (
-                  <button key={op.id} onClick={() => escolherTipo(op.id)}
+                {[...DOCUMENTOS, { id: "kit", icon: "🗂️", title: "Pacote de documentos", desc: "Marque os documentos (ex.: procuração, contrato e justiça gratuita) e preencha os dados do cliente uma vez só." }].map((op) => (
+                  <button key={op.id} onClick={() => (op.id === "kit" ? setEtapa("kit") : escolherTipo(op.id))}
                     style={{ background: "rgba(255,255,255,0.7)", border: "1px solid rgba(90,122,90,0.25)", borderRadius: 14, padding: "24px 16px", cursor: "pointer", textAlign: "center", color: "#2a2a2a", fontFamily: "Georgia, serif" }}
                     onMouseEnter={e => e.currentTarget.style.borderColor = GOLD}
                     onMouseLeave={e => e.currentTarget.style.borderColor = "rgba(201,168,76,0.25)"}>
@@ -516,7 +518,7 @@ export default function App() {
           {etapa === "kit" && (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <label style={{ ...sLabel, margin: 0 }}>Quais documentos entram no kit?</label>
+                <label style={{ ...sLabel, margin: 0 }}>Quais documentos você quer gerar?</label>
                 <button onClick={() => setEtapa("tipo")} style={{ background: "none", border: "none", color: "#666666", cursor: "pointer", fontSize: 13, fontFamily: "sans-serif" }}>← Voltar</button>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 8 }}>
@@ -695,7 +697,7 @@ export default function App() {
           )}
 
           {etapa === "pronto" && kit && kitDocs.length > 0 && (
-            <KitPronto docs={kitDocs} cliente={dados?.nome || "cliente"} onVoltar={() => setEtapa(etapaAnteriorAoGerar())} onNovo={resetar} onMesmoCliente={mesmoCliente} />
+            <KitPronto onEnviar={enviarPara} docs={kitDocs} cliente={dados?.nome || "cliente"} onVoltar={() => setEtapa(etapaAnteriorAoGerar())} onNovo={resetar} onMesmoCliente={mesmoCliente} />
           )}
           {etapa === "pronto" && !kit && documento && (
             <PreviaDocumento
@@ -705,6 +707,7 @@ export default function App() {
               onVoltar={() => setEtapa(etapaAnteriorAoGerar())}
               onNovo={resetar}
               onMesmoCliente={tipo === "habilitacao" && !dados?.cpf ? undefined : mesmoCliente}
+              onEnviar={enviarPara}
             />
           )}
         </div>

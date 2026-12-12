@@ -245,7 +245,7 @@ function baixar(blob, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, onNovo, onMesmoCliente, textoVoltar = "← Corrigir dados" }) {
+export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, onNovo, onMesmoCliente, onEnviar, textoVoltar = "← Corrigir dados" }) {
   const areaRef = useRef(null);
   const docRef = useRef(null);
   const [zoom, setZoom] = useState(1);
@@ -292,6 +292,20 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
     }
   }
 
+  // Leva o PDF para as ferramentas de PDF do app (juntar com outros arquivos, numerar…).
+  async function enviarPdf() {
+    if (gerandoPdf) return;
+    setGerandoPdf(true);
+    setErroPdf("");
+    try {
+      onEnviar([new File([await docxParaPdf(blob, nomeArquivo)], nomeArquivo + ".pdf", { type: "application/pdf" })], "juntar");
+    } catch (e) {
+      setErroPdf(e.message || String(e));
+    } finally {
+      setGerandoPdf(false);
+    }
+  }
+
   // Reserva: abre o documento numa aba e chama a impressão ("Salvar como PDF").
   async function imprimirPdf() {
     // A aba precisa ser aberta já no clique, senão o navegador a bloqueia
@@ -325,6 +339,7 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
     }
   }
 
+  const sEnviar = { background: "#fff", border: "1px solid rgba(154,110,30,0.45)", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 13, color: "#5a4210", fontFamily: "sans-serif" };
   const sBtnAcao = (primario) => ({ flex: "1 1 160px", padding: "13px 0", borderRadius: 10, cursor: "pointer", fontFamily: "sans-serif", fontSize: 14, fontWeight: "bold", letterSpacing: 0.5,
     border: primario ? "none" : `1px solid ${GOLD}`, background: primario ? `linear-gradient(135deg, ${GOLD}, ${GOLD_L})` : "rgba(255,255,255,0.7)", color: primario ? "#1a2940" : GOLD });
 
@@ -340,6 +355,13 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
         <button onClick={() => baixar(blob, nomeArquivo + ".docx")} style={sBtnAcao(true)}>📄 Baixar Word</button>
         <button onClick={baixarPdf} disabled={status !== "ok" || gerandoPdf} style={{ ...sBtnAcao(false), opacity: status === "ok" && !gerandoPdf ? 1 : 0.5 }}>{gerandoPdf ? "⏳ Gerando PDF..." : "📑 Baixar PDF"}</button>
       </div>
+      {onEnviar && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "-4px 0 14px", fontFamily: "sans-serif", fontSize: 13, color: "#555" }}>
+          <span>Continuar neste documento:</span>
+          <button onClick={() => onEnviar([new File([blob], nomeArquivo + ".docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })], "texto")} style={sEnviar}>✏️ Editar no editor de texto</button>
+          <button onClick={enviarPdf} disabled={status !== "ok" || gerandoPdf} style={{ ...sEnviar, opacity: status === "ok" && !gerandoPdf ? 1 : 0.5 }}>📚 Ferramentas de PDF</button>
+        </div>
+      )}
       {erroPdf && (
         <p style={{ fontSize: 13, color: "#8a3a1a", fontFamily: "sans-serif", margin: "0 0 12px", lineHeight: 1.5 }}>
           Não foi possível gerar o PDF direto ({erroPdf}).{" "}
