@@ -120,9 +120,8 @@ const MENU = [
   { sec: "Processos" },
   { id: "prazos", icone: "⏱", nome: "Prazos" },
   { id: "publicacoes", icone: "📰", nome: "Publicações" },
-  { sec: "Clientes" },
-  { id: "documentos", icone: "📄", nome: "Documentos" },
   { sec: "Ferramentas" },
+  { id: "documentos", icone: "📄", nome: "Documentos" },
   { id: "texto", icone: "📝", nome: "Texto" },
   { id: "conversor", icone: "🔄", nome: "PDF e conversões" },
 ];
@@ -131,15 +130,20 @@ const BARRA = ["inicio", "prazos", "publicacoes", "documentos"];
 
 const CSS_LAYOUT = `
   body { margin: 0; background: #d4dbd4; }
-  .lay { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; font-family: Georgia, serif; color: #2a2a2a; background: #d4dbd4; }
-  .lay-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
+  .lay-pagina { display: flex; flex-direction: column; min-height: 100vh; }
+  .lay { flex: 1; display: grid; grid-template-columns: 224px minmax(0, 1fr);
+    /* Fundo do menu pintado na coluna inteira: o menu em si só ocupa a altura dos botões. */
+    background: linear-gradient(to right, #eceee9 0 223px, #dcd6c6 223px 224px, #d4dbd4 224px); font-family: Georgia, serif; color: #2a2a2a; }
+  .lay-side { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
   .lay-item { display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 9px 12px; margin-bottom: 3px; border: none; border-radius: 20px; background: transparent; color: #9a6e1e; font-size: 14px; font-family: sans-serif; cursor: pointer; text-align: left; }
   .lay-item:hover { background: rgba(154,110,30,0.10); }
   .lay-item.on { background: #9a6e1e; color: #fff; }
   .lay-sec { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #888; padding: 14px 12px 4px; font-family: sans-serif; }
   .lay-badge { background: #8a3a1a; color: #fff; border-radius: 9px; font-size: 11px; padding: 1px 7px; }
   .lay-item.on .lay-badge { background: #fff; color: #9a6e1e; }
-  .lay-main { padding: 24px 28px; min-width: 0; }
+  .lay-main { padding: 24px 28px; min-width: 0; display: flex; flex-direction: column; }
+  /* Frase de rodapé: sempre no fim da página, mesmo quando a tela tem pouco conteúdo. */
+  .lay-rodape { margin: auto 0 0; padding-top: 24px; text-align: center; color: #888; font-size: 12px; font-family: sans-serif; }
   /* Faixa do logotipo: ocupa toda a largura da página, acima do menu e do conteúdo. */
   .lay-faixa { background: #eceee9; border-bottom: 2px solid #9a6e1e; padding: 14px 28px; }
   .lay-faixa img { display: block; height: 64px; width: auto; max-width: 100%; object-fit: contain; }
@@ -149,7 +153,7 @@ const CSS_LAYOUT = `
   @supports (-webkit-touch-callout: none) { .pz-in { font-size: 16px !important; } }
   /* Com o editor de texto aberto, o menu fica só com os ícones para sobrar espaço para a folha. */
   @media (min-width: 761px) {
-    .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); }
+    .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); background: linear-gradient(to right, #eceee9 0 57px, #dcd6c6 57px 58px, #d4dbd4 58px); }
     .lay-compacto .lay-side { padding: 12px 6px; }
     .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
     .lay-compacto .lay-sec { font-size: 0; padding: 0; margin: 8px 6px; border-top: 1px solid rgba(154,110,30,0.25); }
@@ -158,7 +162,7 @@ const CSS_LAYOUT = `
     .lay-compacto .lay-main { padding: 12px 14px; }
   }
   @media (max-width: 760px) {
-    .lay { grid-template-columns: 1fr; }
+    .lay { grid-template-columns: 1fr; background: #d4dbd4; }
     .lay-side { display: none; }
     .lay-main { padding: 0 12px 84px; }
     .lay-faixa { padding: 10px 12px; margin-bottom: 14px; }
@@ -445,6 +449,7 @@ export default function App() {
   return (
     <DadosProvider>
     <style>{CSS_LAYOUT}</style>
+    <div className="lay-pagina">
     <header className="lay-faixa"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos · Advocacia Estratégica" /></header>
     <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
@@ -713,11 +718,10 @@ export default function App() {
         </div>
         </>}
 
-        <p style={{ textAlign: "center", color: "#888888", fontSize: 12, marginTop: 24, fontFamily: "sans-serif" }}>
-          Os dados são processados de forma segura e não são armazenados.
-        </p>
       </div>
+      <footer className="lay-rodape">Os dados são processados de forma segura e não são armazenados.</footer>
       </main>
+    </div>
     </div>
     </DadosProvider>
   );
