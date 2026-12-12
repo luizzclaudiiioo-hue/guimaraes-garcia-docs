@@ -97,9 +97,6 @@ feitas. Ao trocar de função, os arquivos que servem para ela continuam na list
 intermediárias: o resultado final é baixado no botão ⬇.
 
 - **Organizar**: miniaturas das páginas para arrastar (ou mover com as setas) e excluir.
-- **Assinatura**: coloca uma imagem (assinatura escaneada, carimbo, rubrica) na última,
-  na primeira, em todas ou em páginas escolhidas; a imagem é arrastada sobre a página e o
-  fundo branco do papel pode ser retirado. Não é assinatura digital (ICP-Brasil/gov.br).
 - **Senha**: protege o PDF com senha (AES-256), com opção de bloquear impressão e cópia.
 
 PDFs protegidos contra edição entram como imagem (com aviso). Se o PDF tiver assinatura

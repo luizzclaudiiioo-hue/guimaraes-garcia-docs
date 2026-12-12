@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { baixar as baixarArquivo } from "./arquivoLocal.js";
 import { docxParaPdf } from "./PreviaDocumento.jsx";
 import { imagensParaPdf, nomeBase, pdfParaImagens, pdfParaWord } from "./conversoes.js";
-import { FORMATOS, NIVEIS, POSICOES, carimbarPdf, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, organizarPdf, paginasEscolhidas, prepararCarimbo, previaPagina, protegerPdf, separarPdf } from "./ferramentasPdf.js";
+import { FORMATOS, NIVEIS, POSICOES, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, organizarPdf, protegerPdf, separarPdf } from "./ferramentasPdf.js";
 
 const GOLD = "#9a6e1e";
 const GOLD_L = "#b8891f";
@@ -19,7 +19,6 @@ const MODOS = [
   { id: "girar", grupo: "pdf", de: "PDF", icone: "🔃", titulo: "Girar", botao: "Salvar PDF girado", desc: "Gira páginas que estão de lado ou de cabeça para baixo. Clique na página para girá-la.", aceita: ".pdf,application/pdf", varios: false },
   { id: "numerar", grupo: "pdf", de: "PDF", icone: "🔢", titulo: "Numerar", botao: "Numerar páginas", desc: "Coloca o número da página nas folhas do PDF.", aceita: ".pdf,application/pdf", varios: true },
   { id: "organizar", grupo: "pdf", de: "PDF", icone: "🗂️", titulo: "Organizar", botao: "Salvar nova ordem", desc: "Muda a ordem das páginas (arraste ou use as setas) e exclui as que não servem.", aceita: ".pdf,application/pdf", varios: false },
-  { id: "carimbo", grupo: "pdf", de: "PDF", icone: "✒️", titulo: "Assinatura", botao: "Aplicar no PDF", desc: "Coloca uma imagem (assinatura escaneada, carimbo, rubrica) nas páginas que você escolher. Arraste a imagem sobre a página para posicioná-la.", aceita: ".pdf,application/pdf", varios: false },
   { id: "senha", grupo: "pdf", de: "PDF", icone: "🔒", titulo: "Senha", botao: "Proteger com senha", desc: "Gera o PDF com senha para abrir. Opcionalmente bloqueia impressão e cópia do texto.", aceita: ".pdf,application/pdf", varios: true },
 ];
 
@@ -95,16 +94,6 @@ export default function Conversor() {
   const [ordem, setOrdem] = useState([]);
   const [excluidas, setExcluidas] = useState({});
   const [arrastada, setArrastada] = useState(null);
-  // Assinatura / carimbo
-  const [carimbo, setCarimbo] = useState(null); // { arquivo, blob, url, largura, altura }
-  const [tirarFundo, setTirarFundo] = useState(true);
-  const [pagPrevia, setPagPrevia] = useState(1);
-  const [previa, setPrevia] = useState(null);
-  const [posCar, setPosCar] = useState({ x: 0.6, y: 0.78, largura: 0.25 });
-  const [qualPag, setQualPag] = useState("ultima");
-  const [intervaloCar, setIntervaloCar] = useState("");
-  const arrasto = useRef(null);
-  const entradaCarimbo = useRef(null);
   // Senha
   const [senha, setSenha] = useState("");
   const [senha2, setSenha2] = useState("");
@@ -143,40 +132,6 @@ export default function Conversor() {
     }
     return () => { vivo = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [unico, modo]);
-
-  // Assinatura: imagem da página escolhida, para posicionar.
-  useEffect(() => {
-    if (modo !== "carimbo" || !unico) { setPrevia(null); return; }
-    let vivo = true, url = null;
-    previaPagina(unico, qualPag === "primeira" ? 1 : qualPag === "ultima" ? 99999 : pagPrevia, 420)
-      .then((r) => { url = r.url; if (vivo) setPrevia(r); else URL.revokeObjectURL(r.url); })
-      .catch((e) => vivo && setResultado({ ok: [], avisos: [], erros: [e.message] }));
-    return () => { vivo = false; if (url) URL.revokeObjectURL(url); };
-  }, [unico, modo, pagPrevia, qualPag]);
-
-  // Assinatura: refaz a imagem quando muda a opção de tirar o fundo branco.
-  useEffect(() => {
-    if (!carimbo?.arquivo) return;
-    let vivo = true;
-    prepararCarimbo(carimbo.arquivo, { tirarFundo }).then((c) => {
-      if (!vivo) { URL.revokeObjectURL(c.url); return; }
-      setCarimbo((ant) => { if (ant?.url) URL.revokeObjectURL(ant.url); return { ...c, arquivo: carimbo.arquivo }; });
-    }).catch((e) => setResultado({ ok: [], avisos: [], erros: [e.message] }));
-    return () => { vivo = false; };
-  }, [carimbo?.arquivo, tirarFundo]);
-
-  // Arrasta a assinatura sobre a página (mouse, caneta ou dedo).
-  function moverCarimbo(e) {
-    const a = arrasto.current;
-    if (!a) return;
-    const r = a.caixa.getBoundingClientRect();
-    const alturaFr = (posCar.largura * r.width * (carimbo.altura / carimbo.largura)) / r.height;
-    setPosCar((p) => ({
-      ...p,
-      x: Math.min(Math.max(0, a.x0 + (e.clientX - a.cx) / r.width), 1 - p.largura),
-      y: Math.min(Math.max(0, a.y0 + (e.clientY - a.cy) / r.height), Math.max(0, 1 - alturaFr)),
-    }));
-  }
 
   function moverPagina(de, para) {
     setOrdem((o) => {
@@ -326,16 +281,6 @@ export default function Conversor() {
         const nome = `${nomeBase(fs[0].name)}-organizado.pdf`;
         baixar(r.blob, nome);
         ok.push(`${nome} (${nova.length} página${nova.length > 1 ? "s" : ""})`);
-        avisos.push(...r.avisos);
-      } else if (modo === "carimbo") {
-        if (!carimbo) throw new Error("Escolha a imagem da assinatura ou do carimbo.");
-        const total = previa?.total || (await contarPaginas(fs[0])) || 1;
-        const paginas = paginasEscolhidas(qualPag, intervaloCar, total);
-        setProgresso("Aplicando…");
-        const r = await carimbarPdf(fs[0], carimbo, { paginas, pos: posCar });
-        const nome = `${nomeBase(fs[0].name)}-assinado.pdf`;
-        baixar(r.blob, nome);
-        ok.push(`${nome} (em ${paginas.length} página${paginas.length > 1 ? "s" : ""})`);
         avisos.push(...r.avisos);
       } else if (modo === "senha") {
         if (senha !== senha2) throw new Error("As duas senhas não são iguais.");
@@ -545,50 +490,6 @@ export default function Conversor() {
         </div>
       )}
 
-      {modo === "carimbo" && unico && (
-        <div style={{ marginTop: 14, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-          <div style={{ flex: "1 1 220px", display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-            <div>
-              <button style={{ ...sMini, padding: "6px 12px", fontSize: 13, background: "#fff" }} onClick={() => entradaCarimbo.current?.click()}>
-                {carimbo ? "Trocar imagem" : "📎 Escolher a imagem da assinatura/carimbo"}
-              </button>
-              <input ref={entradaCarimbo} type="file" accept="image/*" style={{ display: "none" }}
-                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setCarimbo((c) => ({ ...(c || {}), arquivo: f })); }} />
-            </div>
-            <label style={sOpcao}><input type="checkbox" checked={tirarFundo} onChange={(e) => setTirarFundo(e.target.checked)} /> Tirar o fundo branco (assinatura no papel)</label>
-            <label style={sOpcao}>Tamanho:
-              <input type="range" min={0.06} max={0.7} step={0.01} value={posCar.largura} onChange={(e) => setPosCar((p) => ({ ...p, largura: Number(e.target.value), x: Math.min(p.x, 1 - Number(e.target.value)) }))} style={{ flex: 1 }} /></label>
-            <label style={sOpcao}>Aplicar em:
-              <select value={qualPag} onChange={(e) => setQualPag(e.target.value)} style={sCampo}>
-                <option value="ultima">Última página</option>
-                <option value="primeira">Primeira página</option>
-                <option value="todas">Todas as páginas</option>
-                <option value="intervalo">Páginas escolhidas</option>
-              </select>
-            </label>
-            {qualPag === "intervalo" && <label style={sOpcao}>Páginas:
-              <input type="text" value={intervaloCar} placeholder="ex.: 1, 3-5" onChange={(e) => setIntervaloCar(e.target.value)} style={{ ...sCampo, width: 120 }} /></label>}
-            {(qualPag === "intervalo" || qualPag === "todas") && previa && <label style={sOpcao}>Ver a página
-              <input type="number" min={1} max={previa.total} value={pagPrevia} onChange={(e) => setPagPrevia(Math.max(1, Number(e.target.value) || 1))} style={{ ...sCampo, width: 56 }} /> de {previa.total}</label>}
-            <p style={{ color: "#777", fontSize: 12, margin: 0, lineHeight: 1.5 }}>Arraste a imagem sobre a página. A mesma posição vale para todas as páginas escolhidas.</p>
-          </div>
-          <div style={{ flex: "0 0 auto" }}>
-            {previa ? (
-              <div data-testid="caixa-carimbo"
-                style={{ position: "relative", width: previa.largura, aspectRatio: `${previa.largura} / ${previa.altura}`, boxShadow: "0 1px 6px rgba(0,0,0,0.3)", touchAction: "none", userSelect: "none", maxWidth: "100%" }}
-                onPointerMove={moverCarimbo} onPointerUp={() => { arrasto.current = null; }} onPointerLeave={() => { arrasto.current = null; }}>
-                <img src={previa.url} alt="Página" draggable={false} style={{ width: "100%", height: "100%", display: "block" }} />
-                {carimbo?.url && (
-                  <img src={carimbo.url} alt="Assinatura" draggable={false}
-                    onPointerDown={(e) => { e.preventDefault(); e.currentTarget.parentElement.setPointerCapture?.(e.pointerId); arrasto.current = { caixa: e.currentTarget.parentElement, cx: e.clientX, cy: e.clientY, x0: posCar.x, y0: posCar.y }; }}
-                    style={{ position: "absolute", left: `${posCar.x * 100}%`, top: `${posCar.y * 100}%`, width: `${posCar.largura * 100}%`, cursor: "move", outline: `1px dashed ${GOLD}` }} />
-                )}
-              </div>
-            ) : <div style={{ width: 300, height: 420, display: "flex", alignItems: "center", justifyContent: "center", color: "#888", fontSize: 13, background: "rgba(0,0,0,0.04)", borderRadius: 6 }}>carregando a página…</div>}
-          </div>
-        </div>
-      )}
-
       {modo === "girar" && unico && (
         <div style={{ marginTop: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#333" }}>
@@ -687,8 +588,6 @@ export default function Conversor() {
               : "O Word sai com o texto, negrito, itálico, alinhamento, tabelas, imagens e campos preenchidos do PDF, para editar; páginas escaneadas entram como imagem. A diagramação pode mudar um pouco: confira antes de usar.")
             : modo === "senha"
               ? "O PDF é protegido com criptografia AES-256: só abre com a senha. Guarde a senha — o app não a guarda e não tem como recuperá-la. Feito no seu navegador."
-            : modo === "carimbo"
-              ? "A imagem é colocada sobre a página, como um carimbo. Não é assinatura digital (ICP-Brasil/gov.br): para isso, assine o PDF final no assinador do certificado. Feito no seu navegador."
             : modo === "comprimir"
               ? "Reduz as fotos e digitalizações dentro do PDF; texto, timbre e carimbos continuam iguais. \"Transformar as páginas em imagem\" só é usado se o tamanho pedido não for alcançado de outro jeito. Feito no seu navegador."
               : m.grupo
