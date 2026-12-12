@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import Publicacoes from "./Publicacoes.jsx";
 import PreviaDocumento from "./PreviaDocumento.jsx";
 import EditorTexto from "./EditorTexto.jsx";
+import Conversor from "./Conversor.jsx";
 
 const EXTRACTION_PROMPT = `Você é um assistente jurídico. Extraia os dados do cliente a partir do texto abaixo, que foi enviado via WhatsApp em resposta a um script de coleta de dados para elaboração de documentos jurídicos.
 
@@ -223,7 +224,7 @@ export default function App() {
         </div>
 
         <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
-          {[{ id: "documentos", label: "📄 Documentos" }, { id: "publicacoes", label: "📰 Publicações" }, { id: "texto", label: "📝 Texto" }].map((t) => (
+          {[{ id: "documentos", label: "📄 Documentos" }, { id: "publicacoes", label: "📰 Publicações" }, { id: "texto", label: "📝 Texto" }, { id: "conversor", label: "🔄 Converter" }].map((t) => (
             <button key={t.id} onClick={() => setAba(t.id)}
               style={{ padding: "8px 20px", borderRadius: 20, border: aba === t.id ? "none" : "1px solid rgba(154,110,30,0.4)", background: aba === t.id ? GOLD : "transparent", color: aba === t.id ? "#fff" : GOLD, fontSize: 13, fontFamily: "sans-serif", fontWeight: 500, cursor: "pointer", letterSpacing: 0.5 }}>
               {t.label}
@@ -234,6 +235,12 @@ export default function App() {
         {aba === "publicacoes" && (
           <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Publicacoes />
+          </div>
+        )}
+
+        {aba === "conversor" && (
+          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+            <Conversor />
           </div>
         )}
 

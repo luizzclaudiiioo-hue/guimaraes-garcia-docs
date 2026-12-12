@@ -25,6 +25,24 @@ npm run dev
 
 Acesse http://localhost:5173
 
+## Conversor de arquivos
+
+A aba **🔄 Converter** faz as conversões do dia a dia:
+
+- **JPG → PDF**: junta fotos e prints (JPG, PNG, WEBP) num PDF, uma imagem por página
+  (A4 com margem, ou página do tamanho da imagem); dá para mudar a ordem antes. Fotos de
+  celular saem na posição certa.
+- **PDF → JPG**: cada página vira uma imagem (100, 200 ou 300 dpi); com várias páginas,
+  baixa um `.zip`.
+- **Word → PDF**: gera o PDF de arquivos `.docx` no servidor (`api/pdf.js`), o mesmo
+  motor do "Baixar PDF" do gerador de documentos.
+- **PDF → Word**: monta um `.docx` com o texto, negrito, itálico, tamanhos, alinhamento
+  e recuos do PDF. Páginas escaneadas (só imagem) são lidas pela IA (`api/transcrever.js`),
+  se a opção estiver marcada.
+
+JPG ↔ PDF e PDF → Word (com texto) acontecem no navegador, sem enviar o arquivo ao
+servidor. Código: `src/Conversor.jsx` e `src/conversoes.js`.
+
 ## Editor de Texto
 
 Além do gerador de documentos e das publicações, o app tem um editor de texto:

@@ -1,0 +1,367 @@
+// Conversões de arquivo do Conversor: imagem → PDF, PDF → JPG e PDF → Word, feitas no
+// navegador (o arquivo não sai do computador). Word → PDF usa o gerador de PDF do servidor
+// (docxParaPdf, em PreviaDocumento.jsx); PDF escaneado → Word usa a IA (api/transcrever.js).
+
+// Carregados só quando usados, para não pesar a abertura do app.
+async function pdfjs() {
+  const [lib, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
+  if (!lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = worker.default;
+  return lib;
+}
+
+async function abrirPdf(arquivo) {
+  const lib = await pdfjs();
+  try {
+    const tarefa = lib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), fontExtraProperties: true }); // com o nome real das fontes (negrito/itálico)
+    const doc = await tarefa.promise;
+    // Libera a memória do PDF ao terminar (no pdf.js 6 isso fica na tarefa de carregamento).
+    doc.fechar = () => tarefa.destroy().catch(() => {});
+    return doc;
+  } catch (e) {
+    if (e?.name === "PasswordException") throw new Error(`"${arquivo.name}" está protegido por senha.`);
+    throw new Error(`"${arquivo.name}" não é um PDF válido.`);
+  }
+}
+
+const canvasParaBlob = (canvas, tipo = "image/jpeg", qualidade = 0.9) =>
+  new Promise((ok, erro) => canvas.toBlob((b) => (b ? ok(b) : erro(new Error("imagem grande demais para o navegador"))), tipo, qualidade));
+
+// Desenha a página do PDF numa imagem (fundo branco).
+async function desenharPagina(pagina, escala) {
+  const vp = pagina.getViewport({ scale: escala });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(vp.width);
+  canvas.height = Math.floor(vp.height);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await pagina.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+  return canvas;
+}
+
+export const nomeBase = (nome) => String(nome || "arquivo").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "-") || "arquivo";
+
+// ---------- Imagens → PDF ----------
+// Cada imagem numa página. "a4": folha A4 (retrato ou paisagem, conforme a foto) com margem;
+// "imagem": a página fica do tamanho da imagem. A foto passa por um canvas, que respeita a
+// rotação gravada pelo celular (EXIF) e reduz arquivos enormes.
+export async function imagensParaPdf(arquivos, { pagina = "a4", margemCm = 1, aoProgredir } = {}) {
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  const PT_CM = 72 / 2.54;
+  for (const [i, arq] of arquivos.entries()) {
+    aoProgredir?.(`Imagem ${i + 1} de ${arquivos.length}…`);
+    let bmp;
+    try {
+      bmp = await createImageBitmap(arq, { imageOrientation: "from-image" });
+    } catch {
+      throw new Error(`Não foi possível abrir "${arq.name}". Use JPG, PNG ou WEBP (fotos HEIC do iPhone: exporte como JPG).`);
+    }
+    // Até ~300 dpi numa folha A4: mais que isso só aumenta o arquivo.
+    const LADO_MAX = 3500;
+    const red = Math.min(1, LADO_MAX / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * red);
+    canvas.height = Math.round(bmp.height * red);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; // PNG transparente fica com fundo branco
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close?.();
+    const img = await pdf.embedJpg(await (await canvasParaBlob(canvas, "image/jpeg", 0.88)).arrayBuffer());
+    if (pagina === "imagem") {
+      // 150 dpi: tamanho de página razoável para fotos e prints.
+      const w = (canvas.width * 72) / 150, h = (canvas.height * 72) / 150;
+      pdf.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
+    } else {
+      const paisagem = canvas.width > canvas.height;
+      const [W, H] = paisagem ? [841.89, 595.28] : [595.28, 841.89];
+      const m = margemCm * PT_CM;
+      const esc = Math.min((W - 2 * m) / canvas.width, (H - 2 * m) / canvas.height);
+      const w = canvas.width * esc, h = canvas.height * esc;
+      pdf.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+    }
+  }
+  return new Blob([await pdf.save()], { type: "application/pdf" });
+}
+
+// ---------- PDF → JPG ----------
+// Uma imagem por página. Devolve [{ nome, blob }].
+export async function pdfParaImagens(arquivo, { dpi = 200, aoProgredir } = {}) {
+  const doc = await abrirPdf(arquivo);
+  const saida = [];
+  const base = nomeBase(arquivo.name);
+  const dig = String(doc.numPages).length;
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      aoProgredir?.(`Página ${n} de ${doc.numPages}…`);
+      const pag = await doc.getPage(n);
+      const canvas = await desenharPagina(pag, dpi / 72);
+      saida.push({ nome: doc.numPages === 1 ? `${base}.jpg` : `${base}-pagina-${String(n).padStart(Math.max(2, dig), "0")}.jpg`, blob: await canvasParaBlob(canvas, "image/jpeg", 0.9) });
+      pag.cleanup();
+    }
+  } finally {
+    doc.fechar();
+  }
+  return saida;
+}
+
+// ---------- PDF → Word ----------
+const mediana = (v) => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+function familiaWord(nomePdf) {
+  const n = String(nomePdf || "").replace(/^[A-Z]{6}\+/, "");
+  if (/arial\s*narrow|arialnarrow/i.test(n)) return "Arial Narrow";
+  if (/arial\s*nova|arialnova/i.test(n)) return "Arial Nova Cond";
+  if (/times|tinos|liberationserif/i.test(n)) return "Times New Roman";
+  if (/arial|helvetica|arimo|liberationsans/i.test(n)) return "Arial";
+  if (/calibri|carlito/i.test(n)) return "Calibri";
+  if (/cambria/i.test(n)) return "Cambria";
+  if (/garamond/i.test(n)) return "Garamond";
+  if (/book\s*antiqua|bookantiqua|palatino/i.test(n)) return "Book Antiqua";
+  if (/georgia/i.test(n)) return "Georgia";
+  if (/verdana/i.test(n)) return "Verdana";
+  if (/tahoma/i.test(n)) return "Tahoma";
+  if (/segoe/i.test(n)) return "Segoe UI";
+  if (/century\s*gothic|centurygothic/i.test(n)) return "Century Gothic";
+  if (/courier|cousine/i.test(n)) return "Courier New";
+  return "";
+}
+
+// Lê o texto da página com posição e fonte e o arruma em parágrafos.
+async function paragrafosDaPagina(pag) {
+  const vp = pag.getViewport({ scale: 1 });
+  const conteudo = await pag.getTextContent();
+  // Os nomes verdadeiros das fontes (ex.: "Arial-BoldMT") ficam disponíveis depois de lidas.
+  await pag.getOperatorList().catch(() => {});
+  const fonteObj = (id) => { try { return pag.commonObjs.get(id) || {}; } catch { return {}; } };
+  const cacheFonte = new Map();
+  const infoFonte = (id) => {
+    if (!cacheFonte.has(id)) {
+      const obj = fonteObj(id);
+      const nome = obj.name || "";
+      const fam = conteudo.styles[id]?.fontFamily || "";
+      cacheFonte.set(id, {
+        negrito: !!(obj.bold || obj.black) || /bold|black|heavy|semibold|demi|,b\b/i.test(nome),
+        italico: !!obj.italic || /italic|oblique|,i\b/i.test(nome),
+        familia: familiaWord(nome) || familiaWord(fam),
+      });
+    }
+    return cacheFonte.get(id);
+  };
+
+  // Itens de texto em coordenadas da página (origem no canto superior esquerdo, em pontos).
+  const itens = [];
+  for (const it of conteudo.items) {
+    if (!("str" in it) || !it.str) continue;
+    const [a, b, , , e, f] = lib_transform(vp.transform, it.transform);
+    const tam = Math.hypot(a, b) || it.height || 10;
+    // Texto girado (carimbos na margem etc.) fica de fora do fluxo.
+    if (Math.abs(b) > Math.abs(a) * 0.2) continue;
+    itens.push({ str: it.str, x: e, y: f, larg: it.width, tam, ...infoFonte(it.fontName) });
+  }
+  if (!itens.some((i) => i.str.trim())) return { paragrafos: [], semTexto: true, largura: vp.width, altura: vp.height };
+
+  // Linhas: itens com a mesma linha de base (tolerância de 40% da letra).
+  itens.sort((p, q) => p.y - q.y || p.x - q.x);
+  const linhas = [];
+  for (const it of itens) {
+    const l = linhas.find((ln) => Math.abs(ln.y - it.y) < Math.max(ln.tam, it.tam) * 0.4);
+    if (l) { l.itens.push(it); l.tam = Math.max(l.tam, it.tam); } else linhas.push({ y: it.y, tam: it.tam, itens: [it] });
+  }
+  linhas.sort((p, q) => p.y - q.y);
+  for (const l of linhas) {
+    l.itens.sort((p, q) => p.x - q.x);
+    // Trechos da linha, com espaço onde há distância entre os pedaços.
+    l.trechos = [];
+    let fimAnt = null;
+    for (const it of l.itens) {
+      let txt = it.str;
+      if (fimAnt !== null && it.x - fimAnt > it.tam * 0.18 && !/\s$/.test(l.trechos.at(-1)?.texto || "") && !/^\s/.test(txt)) txt = " " + txt;
+      const ult = l.trechos.at(-1);
+      if (ult && ult.negrito === it.negrito && ult.italico === it.italico && Math.abs(ult.tam - it.tam) < 0.6 && ult.familia === it.familia) ult.texto += txt;
+      else l.trechos.push({ texto: txt, negrito: it.negrito, italico: it.italico, tam: it.tam, familia: it.familia });
+      fimAnt = Math.max(fimAnt ?? -Infinity, it.x + it.larg);
+    }
+    l.ini = l.itens[0].x;
+    l.fim = fimAnt;
+    l.texto = l.trechos.map((t) => t.texto).join("").trim();
+  }
+  const comTexto = linhas.filter((l) => l.texto);
+  const esq = Math.min(...comTexto.map((l) => l.ini));
+  const dir = Math.max(...comTexto.map((l) => l.fim));
+  const largTexto = Math.max(1, dir - esq);
+  const entre = mediana(comTexto.slice(1).map((l, i) => l.y - comTexto[i].y).filter((d) => d > 0));
+  const cheia = (l) => l.fim > dir - largTexto * 0.08;
+  const centro = (esq + dir) / 2;
+  const alinhLinha = (l) => {
+    const meio = (l.ini + l.fim) / 2;
+    if (l.ini > esq + largTexto * 0.08 && Math.abs(meio - centro) < Math.max(12, largTexto * 0.03)) return "center";
+    if (l.ini > centro && l.fim > dir - 6) return "right";
+    return "left";
+  };
+
+  // Parágrafos: nova linha começa parágrafo quando há espaço maior, quando a anterior acabou
+  // antes da margem (fim de parágrafo) ou quando muda o alinhamento.
+  const paragrafos = [];
+  let atual = null;
+  comTexto.forEach((l, i) => {
+    const ant = comTexto[i - 1];
+    const alin = alinhLinha(l);
+    const salto = ant ? l.y - ant.y : 0;
+    const novo = !atual || salto > (entre || l.tam * 1.2) * 1.45 || !cheia(ant) || alin !== "left" || atual.alin !== "left"
+      || Math.abs(l.tam - ant.tam) > 1.5;
+    if (novo) {
+      atual = { alin, linhas: [l], antes: ant ? Math.max(0, salto - (entre || l.tam * 1.2)) : 0 };
+      paragrafos.push(atual);
+    } else atual.linhas.push(l);
+  });
+
+  const resultado = paragrafos.map((p) => {
+    const trechos = [];
+    p.linhas.forEach((l, i) => {
+      const ts = l.trechos.map((t) => ({ ...t }));
+      if (i > 0) {
+        const ult = trechos.at(-1);
+        // Palavra partida com hífen no fim da linha volta a ser uma só.
+        if (ult && /[a-zà-ú]-$/i.test(ult.texto.trimEnd()) && /^[a-zà-ú]/.test(ts[0]?.texto.trimStart() || "")) ult.texto = ult.texto.trimEnd().slice(0, -1);
+        else if (ult && !/\s$/.test(ult.texto)) ult.texto += " ";
+        if (ts[0]) ts[0].texto = ts[0].texto.trimStart();
+      }
+      for (const t of ts) {
+        const u = trechos.at(-1);
+        if (u && u.negrito === t.negrito && u.italico === t.italico && Math.abs(u.tam - t.tam) < 0.6 && u.familia === t.familia) u.texto += t.texto;
+        else trechos.push(t);
+      }
+    });
+    const primeira = p.linhas[0];
+    // Várias linhas cheias: texto justificado, como nas peças.
+    let alin = p.alin;
+    if (alin === "left" && p.linhas.length > 1 && p.linhas.slice(0, -1).every(cheia)) alin = "justify";
+    const segunda = p.linhas[1];
+    const recuoEsq = Math.max(0, (segunda ? Math.min(segunda.ini, primeira.ini) : primeira.ini) - esq);
+    const primeiraLinha = segunda ? primeira.ini - segunda.ini : 0;
+    return {
+      alinhamento: alin,
+      trechos,
+      recuoEsq: alin === "left" || alin === "justify" ? recuoEsq : 0,
+      primeiraLinha: alin === "left" || alin === "justify" ? primeiraLinha : 0,
+      antes: p.antes,
+      entrelinhas: p.linhas.length > 1 ? (p.linhas.at(-1).y - primeira.y) / (p.linhas.length - 1) / Math.max(1, primeira.tam) : 0,
+    };
+  });
+  return {
+    paragrafos: resultado, semTexto: false, largura: vp.width, altura: vp.height,
+    margens: { esq, dir: vp.width - dir, sup: Math.max(0, comTexto[0].y - comTexto[0].tam), inf: Math.max(0, vp.height - comTexto.at(-1).y) },
+  };
+}
+
+// Multiplica as matrizes de transformação do PDF (viewport × item), como o pdf.js faz.
+function lib_transform(m1, m2) {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+// Página escaneada: imagem reduzida para a IA ler (o envio tem limite de tamanho).
+async function lerComIA(pag) {
+  const base = pag.getViewport({ scale: 1 });
+  const escala = Math.min(2.5, 1800 / Math.max(base.width, base.height));
+  const canvas = await desenharPagina(pag, escala);
+  let qual = 0.85, blob = await canvasParaBlob(canvas, "image/jpeg", qual);
+  while (blob.size > 2.8e6 && qual > 0.4) { qual -= 0.15; blob = await canvasParaBlob(canvas, "image/jpeg", qual); }
+  const b64 = await new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = erro; fr.readAsDataURL(blob); });
+  const r = await fetch("/api/transcrever", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ imagem: b64 }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error(j?.error || (r.status === 404 || !j ? "leitura por IA indisponível aqui" : `erro ${r.status}`));
+  return (j.paragrafos || []).map((p) => ({ alinhamento: p.alinhamento, trechos: (p.trechos || []).map((t) => ({ texto: t.texto, negrito: t.negrito, italico: t.italico, sublinhado: t.sublinhado })) }));
+}
+
+const CM_PT = 72 / 2.54;
+const limitar = (v, min, max) => Math.min(max, Math.max(min, v));
+
+// Devolve { blob, avisos }. Páginas sem texto (escaneadas) são lidas pela IA quando usarIA.
+export async function pdfParaWord(arquivo, { usarIA = true, aoProgredir } = {}) {
+  const D = await import("docx");
+  const doc = await abrirPdf(arquivo);
+  const avisos = [];
+  const paginas = [];
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      aoProgredir?.(`Lendo a página ${n} de ${doc.numPages}…`);
+      const pag = await doc.getPage(n);
+      const info = await paragrafosDaPagina(pag);
+      if (info.semTexto) {
+        if (usarIA) {
+          aoProgredir?.(`Página ${n} de ${doc.numPages} é escaneada: lendo com IA…`);
+          info.paragrafos = await lerComIA(pag);
+          info.ia = true;
+        } else avisos.push(`A página ${n} é escaneada (só imagem) e ficou em branco.`);
+      }
+      paginas.push(info);
+      pag.cleanup();
+    }
+  } finally {
+    doc.fechar();
+  }
+  if (paginas.some((p) => p.ia)) avisos.push(`Página(s) ${paginas.map((p, i) => (p.ia ? i + 1 : null)).filter(Boolean).join(", ")} lida(s) pela IA: confira o texto com o original.`);
+
+  // Tamanho de letra e fonte mais comuns viram o padrão do documento.
+  const todos = paginas.flatMap((p) => p.paragrafos.flatMap((q) => q.trechos));
+  const pesos = new Map();
+  for (const t of todos) if (t.tam) pesos.set(Math.round(t.tam * 2) / 2, (pesos.get(Math.round(t.tam * 2) / 2) || 0) + t.texto.length);
+  const tamPadrao = [...pesos.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 12;
+  const fams = new Map();
+  for (const t of todos) if (t.familia) fams.set(t.familia, (fams.get(t.familia) || 0) + t.texto.length);
+  const famPadrao = [...fams.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "Arial";
+
+  // Margens do documento: as menores encontradas nas páginas com texto (uma página que
+  // termina no meio não deve virar margem inferior enorme).
+  const comMargem = paginas.filter((p) => p.margens);
+  const margemDoc = comMargem.length
+    ? Object.fromEntries(["esq", "dir", "sup", "inf"].map((k) => [k, Math.min(...comMargem.map((p) => p.margens[k]))]))
+    : { esq: 3 * CM_PT, dir: 2 * CM_PT, sup: 2.5 * CM_PT, inf: 2 * CM_PT };
+  if (comMargem.length === 1 || margemDoc.inf > 3 * CM_PT) margemDoc.inf = Math.min(margemDoc.inf, 2 * CM_PT);
+  const ALIN = { left: D.AlignmentType.LEFT, center: D.AlignmentType.CENTER, right: D.AlignmentType.RIGHT, justify: D.AlignmentType.JUSTIFIED };
+  const tw = (pt) => Math.round(pt * 20);
+  const secoes = paginas.map((p) => {
+    const paisagem = p.largura > p.altura;
+    const [w, h] = paisagem ? [p.altura, p.largura] : [p.largura, p.altura];
+    const m = margemDoc;
+    const filhos = p.paragrafos.map((q) => new D.Paragraph({
+      alignment: ALIN[q.alinhamento] || D.AlignmentType.LEFT,
+      spacing: {
+        before: q.antes ? tw(Math.min(q.antes, 36)) : 0,
+        after: 0,
+        // Entrelinhas medidas no PDF (1 = simples); sem medida, 1,15.
+        line: Math.round(limitar(q.entrelinhas ? q.entrelinhas / 1.15 : 1.15, 1, 3) * 240),
+      },
+      indent: q.recuoEsq || q.primeiraLinha ? { left: tw(Math.max(0, q.recuoEsq)), firstLine: q.primeiraLinha > 2 ? tw(q.primeiraLinha) : undefined, hanging: q.primeiraLinha < -2 ? tw(-q.primeiraLinha) : undefined } : undefined,
+      children: q.trechos.map((t) => new D.TextRun({
+        text: t.texto, bold: t.negrito || undefined, italics: t.italico || undefined, underline: t.sublinhado ? {} : undefined,
+        size: t.tam && Math.abs(t.tam - tamPadrao) >= 0.5 ? Math.round(t.tam * 2) : undefined,
+        font: t.familia && t.familia !== famPadrao ? t.familia : undefined,
+      })),
+    }));
+    return {
+      properties: {
+        page: {
+          size: { width: tw(w), height: tw(h), orientation: paisagem ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT },
+          margin: {
+            top: tw(limitar(m.sup, 0.5 * CM_PT, 5 * CM_PT)), bottom: tw(limitar(m.inf, 0.5 * CM_PT, 5 * CM_PT)),
+            left: tw(limitar(m.esq, 0.5 * CM_PT, 5 * CM_PT)), right: tw(limitar(m.dir, 0.5 * CM_PT, 5 * CM_PT)),
+          },
+        },
+      },
+      children: filhos.length ? filhos : [new D.Paragraph({})],
+    };
+  });
+  const word = new D.Document({
+    creator: "Guimarães — Conversor",
+    styles: { default: { document: { run: { font: famPadrao, size: Math.round(tamPadrao * 2) } } } },
+    sections: secoes,
+  });
+  return { blob: await D.Packer.toBlob(word), avisos };
+}
