@@ -1,0 +1,178 @@
+// Páginas separadas na tela, como no Word, sem mexer no texto do documento.
+//
+// O texto continua num único bloco editável. Esta função mede onde cada página termina
+// (sempre entre duas linhas) e devolve um CSS que empurra a linha seguinte para o começo
+// da próxima folha, deixando o espaço da margem inferior, do intervalo entre as folhas e
+// da margem superior. Nada é inserido no HTML: o desfazer, o .docx e o PDF não mudam.
+//
+// Como a linha é empurrada:
+// - parágrafos, títulos, itens de lista: um ::before flutuante, da largura do parágrafo,
+//   cuja área de contorno (shape-outside) é só a faixa a pular. As linhas acima da faixa
+//   não são afetadas; a linha que cairia na faixa desce para baixo dela.
+// - linhas de tabela e blocos "rígidos" (flex, grid): padding-top maior.
+
+const BLOCOS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "DIV", "UL", "OL", "TABLE", "HR", "PRE", "FIGURE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "DL", "DT", "DD"]);
+
+function temFilhoBloco(el) {
+  for (const f of el.children) if (BLOCOS.has(f.tagName)) return true;
+  return false;
+}
+
+// Seletor CSS do elemento a partir do editor (".ed-texto > :nth-child(3) > :nth-child(1)").
+function caminho(ed, el) {
+  const partes = [];
+  for (let n = el; n && n !== ed; n = n.parentElement) {
+    let i = 1;
+    for (let s = n.previousElementSibling; s; s = s.previousElementSibling) i++;
+    partes.unshift(`:nth-child(${i})`);
+  }
+  return ".ed-texto > " + partes.join(" > ");
+}
+
+// Unidades de paginação na ordem do documento.
+function unidades(raiz, lista = []) {
+  for (const el of raiz.children) {
+    if (el.tagName === "HR") { lista.push({ tipo: el.classList.contains("secao") ? "secao" : "quebra", el }); continue; }
+    if (el.tagName === "TABLE") {
+      for (const tr of el.rows) if (tr.closest("table") === el) lista.push({ tipo: "rigido", el: tr, celulas: true });
+      continue;
+    }
+    const disp = getComputedStyle(el).display;
+    if (disp === "none") continue;
+    if (/flex|grid|table/.test(disp) && disp !== "list-item") { lista.push({ tipo: "rigido", el }); continue; }
+    if (temFilhoBloco(el)) { unidades(el, lista); continue; }
+    lista.push({ tipo: "texto", el });
+  }
+  return lista;
+}
+
+// Linhas de um bloco de texto: [{ t, b }] em px a partir do topo do editor (sem zoom).
+function linhas(el, topoEd, z) {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const rects = [...r.getClientRects()].filter((x) => x.height > 0).map((x) => ({ t: (x.top - topoEd) / z, b: (x.bottom - topoEd) / z })).sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const x of rects) {
+    const ult = out[out.length - 1];
+    if (ult && x.t < ult.b - 2) ult.b = Math.max(ult.b, x.b);
+    else out.push({ ...x });
+  }
+  if (!out.length) {
+    const q = el.getBoundingClientRect();
+    out.push({ t: (q.top - topoEd) / z, b: (q.bottom - topoEd) / z });
+  }
+  return out;
+}
+
+/**
+ * Mede as páginas do editor.
+ * opcoes: { H, Houtra, base, G, z, separar }
+ *   H / Houtra: altura útil (px) na orientação do documento / na outra;
+ *   base: "retrato" | "paisagem"; G: altura do intervalo entre o texto de uma folha e o da
+ *   próxima (margem inferior + espaço + margem superior, px); z: zoom; separar: aplicar
+ *   o empurrão (páginas separadas) ou só medir (página contínua com linhas tracejadas).
+ * Devolve { css, quebras, paginas, altura }:
+ *   quebras: onde termina o texto de cada página (px, já com os empurrões);
+ *   paginas: [{ topo, H, orient }]; altura: fim da última página.
+ */
+export function paginar(ed, { H, Houtra, base, G, z = 1, separar = true, estilo }) {
+  if (estilo) estilo.textContent = ""; // mede o texto sem os empurrões anteriores
+  const topoEd = ed.getBoundingClientRect().top;
+  const regrasTexto = new Map(); // el → { y0 (topo do float), faixas: [[ini, alt]] }
+  const regrasRigidas = [];
+  const quebras = [];
+  const paginas = [];
+  let orient = base;
+  let Hp = H;
+  let topo = 0; // topo (na tela) do texto da página atual
+  let desloc = 0; // quanto o texto já desceu por causa das páginas anteriores
+  paginas.push({ topo, H: Hp, orient });
+
+  function novaPagina(tLinha, unidade, primeiraLinhaTopo) {
+    const fim = topo + Hp;
+    quebras.push(separar ? fim : tLinha);
+    if (separar) {
+      const empurrao = Math.max(0, fim - tLinha) + G;
+      if (unidade.tipo === "texto") {
+        let r = regrasTexto.get(unidade.el);
+        if (!r) { r = { y0: primeiraLinhaTopo, faixas: [], soma: 0 }; regrasTexto.set(unidade.el, r); }
+        r.faixas.push([tLinha - desloc - r.y0 + r.soma, empurrao]);
+        r.soma += empurrao;
+      } else if (unidade.el) {
+        regrasRigidas.push({ el: unidade.el, celulas: unidade.celulas, empurrao });
+      }
+      desloc += empurrao;
+      topo = fim + G;
+    } else {
+      topo = tLinha;
+    }
+  }
+
+  const lista = unidades(ed);
+  let anterior = null; // última unidade de texto (para manter o título com o parágrafo seguinte)
+  for (let i = 0; i < lista.length; i++) {
+    const u = lista[i];
+    if (u.tipo === "quebra" || u.tipo === "secao") {
+      // Quebra de página / de seção: o que vem depois começa numa folha nova.
+      if (u.tipo === "secao") orient = u.el.dataset.orient === "paisagem" ? "paisagem" : "retrato";
+      const prox = lista[i + 1];
+      if (!prox) continue;
+      const proxLinhas = prox.tipo === "texto" ? linhas(prox.el, topoEd, z) : [rectDe(prox.el, topoEd, z)];
+      const t = proxLinhas[0].t + desloc;
+      novaPagina(t, prox, proxLinhas[0].t);
+      Hp = orient === base ? H : Houtra;
+      paginas.push({ topo, H: Hp, orient });
+      lista[i + 1] = { ...prox, linhasProntas: proxLinhas, pular: 1 };
+      continue;
+    }
+    const ls = u.linhasProntas || (u.tipo === "texto" ? linhas(u.el, topoEd, z) : [rectDe(u.el, topoEd, z)]);
+    for (let k = u.pular || 0; k < ls.length; k++) {
+      const b = ls[k].b + desloc;
+      if (b <= topo + Hp + 1 || ls[k].t + desloc <= topo + 0.5) continue;
+      // Como o Word: não deixa uma linha sozinha no fim (órfã) nem no começo (viúva) da página.
+      let kb = k;
+      if (u.tipo === "texto") {
+        if (kb === ls.length - 1 && ls.length >= 3) kb--;
+        if (kb === 1) kb = 0;
+        if (ls[kb].t + desloc <= topo + 0.5) kb = k;
+      }
+      // Título no fim da página vai junto com o parágrafo seguinte.
+      const ant = anterior;
+      if (kb === 0 && ant && /^H[1-6]$/.test(ant.u.el.tagName) && ant.pagina === paginas.length && ant.ls[0].t + desloc > topo + 0.5) {
+        novaPagina(ant.ls[0].t + desloc, ant.u, ant.ls[0].t);
+      } else {
+        novaPagina(ls[kb].t + desloc, u, ls[0].t);
+      }
+      paginas.push({ topo, H: Hp, orient });
+      k = kb;
+    }
+    anterior = u.tipo === "texto" ? { u, ls, pagina: paginas.length } : null;
+  }
+
+  let css = "";
+  if (separar) {
+    for (const [el, r] of regrasTexto) {
+      const pts = [];
+      for (const [ini, alt] of r.faixas) {
+        const a = Math.max(0, ini).toFixed(1), b = (Math.max(0, ini) + alt).toFixed(1);
+        pts.push(`0 ${a}px`, `100% ${a}px`, `100% ${b}px`, `0 ${b}px`);
+      }
+      const ult = r.faixas[r.faixas.length - 1];
+      const altura = (Math.max(0, ult[0]) + ult[1]).toFixed(1);
+      css += `${caminho(ed, el)}::before { content: ""; float: left; width: 100%; height: ${altura}px; shape-outside: polygon(${pts.join(", ")}); pointer-events: none; }\n`;
+    }
+    for (const { el, celulas, empurrao } of regrasRigidas) {
+      const alvos = celulas ? [...el.cells] : [el];
+      const pad = alvos.length ? parseFloat(getComputedStyle(alvos[0]).paddingTop) || 0 : 0;
+      css += `${caminho(ed, el)}${celulas ? " > *" : ""} { padding-top: ${(pad + empurrao).toFixed(1)}px !important; }\n`;
+    }
+    if (estilo) estilo.textContent = css;
+  }
+  const ultima = paginas[paginas.length - 1];
+  return { css, quebras, paginas, altura: ultima.topo + ultima.H };
+}
+
+function rectDe(el, topoEd, z) {
+  const q = el.getBoundingClientRect();
+  return { t: (q.top - topoEd) / z, b: (q.bottom - topoEd) / z };
+}

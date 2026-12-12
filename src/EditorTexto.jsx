@@ -8,10 +8,12 @@ import { CM, PAGINA_PADRAO, dimensoes, docxParaHtml, htmlParaDocx } from "./docx
 import * as T from "./textoTabelas.js";
 import { ESTILOS_PADRAO, cssEstilos, estilosDe } from "./textoEstilos.js";
 import * as R from "./textoRevisao.js";
+import { paginar } from "./textoPaginas.js";
 import { fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
 import { TIPOS, arquivoLembrado, baixar, escolherArquivo, gravarNoArquivo, lembrarArquivo, recursosNaoSuportados, salvarComo, suportaArquivoLocal } from "./arquivoLocal.js";
 
 const GOLD = "#9a6e1e";
+const INTERVALO_PAGINAS = 18; // px de fundo entre uma folha e a outra
 const CHAVE = "editorTexto.docs";
 
 // localStorage pode falhar (aba anônima, bloqueio do navegador): o editor segue sem ele.
@@ -265,6 +267,7 @@ export default function EditorTexto() {
   const [areaAtiva, setAreaAtiva] = useState(null); // "cab" | "rod" enquanto o cabeçalho/rodapé está sendo editado
   const [mostrarRegua, setMostrarRegua] = useState(() => ler("editorTexto.regua", true));
   const [fundoEscuro, setFundoEscuro] = useState(() => ler("editorTexto.fundoEscuro", true));
+  const [paginasSeparadas, setPaginasSeparadas] = useState(() => ler("editorTexto.paginasSeparadas", true));
   const areaRef = useRef(null);
   const [autor, setAutor] = useState(() => ler("editorTexto.autor", ""));
   const [mostrarMarcas, setMostrarMarcas] = useState(true);
@@ -374,7 +377,10 @@ export default function EditorTexto() {
   const medindo = useRef(false);
   const [faixas, setFaixas] = useState([]); // trechos em seção mais larga (fundo branco extra)
   const secaoRef = useRef({});
-  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0 };
+  const estiloPagRef = useRef(null); // CSS que separa as páginas na tela (ver textoPaginas.js)
+  const calcoRef = useRef(null); // completa a última folha até o fim
+  const separarPaginas = paginasSeparadas && !celular;
+  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0, separar: separarPaginas, G: (m.sup + m.inf) * CM + INTERVALO_PAGINAS };
 
   // Marca os parágrafos das seções na outra orientação (só para a tela; o .docx e o PDF
   // recalculam a partir das quebras de seção).
@@ -448,31 +454,17 @@ export default function EditorTexto() {
       const ed = editor.current;
       if (!ed) return;
       const sec = secaoRef.current;
-      let H = sec.H;
-      const lista = [];
-      const novasFaixas = [];
-      let faixa = null;
-      let inicio = 0;
-      for (const filho of ed.children) {
-        const topo = filho.offsetTop, fim = topo + filho.offsetHeight;
-        if (filho.matches("hr.secao")) {
-          // Quebra de seção: começa página nova, com a altura da orientação escolhida.
-          if (faixa) faixa.fim = topo;
-          faixa = null;
-          H = filho.dataset.orient === sec.base || (!filho.dataset.orient && sec.base === "retrato") ? sec.H : sec.Houtra;
-          if (sec.larga && filho.dataset.orient === "paisagem") novasFaixas.push((faixa = { topo: fim, fim }));
-          lista.push(fim); inicio = fim; continue;
-        }
-        if (faixa) faixa.fim = fim;
-        if (filho.tagName === "HR") { lista.push(fim); inicio = fim; continue; }
-        while (fim > inicio + H + 1) {
-          // Parágrafo curto que não cabe vai inteiro para a próxima página; longo é dividido.
-          const quebra = topo > inicio && fim - topo < 48 ? topo : inicio + H;
-          lista.push(quebra);
-          inicio = quebra;
-        }
-      }
+      const separar = sec.separar;
+      // Mantém a folha do mesmo tamanho enquanto mede, para a tela não pular.
+      const calco = calcoRef.current;
+      const rolagem = window.scrollY;
+      if (calco) calco.style.height = `${pagRef.current?.offsetHeight || 0}px`;
+      const res = paginar(ed, { H: sec.H, Houtra: sec.Houtra, base: sec.base, G: separar ? sec.G : 0, z: zoomRef.current || 1, separar, estilo: estiloPagRef.current });
+      if (calco) calco.style.height = separar ? `${Math.max(0, res.altura - calco.offsetTop)}px` : "0px";
+      if (window.scrollY !== rolagem) window.scrollTo(window.scrollX, rolagem);
+      const novasFaixas = sec.larga ? res.paginas.filter((p) => p.orient !== sec.base && p.orient === "paisagem").map((p) => ({ topo: p.topo, fim: p.topo + p.H })) : [];
       setFaixas((a) => (JSON.stringify(a) === JSON.stringify(novasFaixas) ? a : novasFaixas));
+      const lista = res.quebras;
       quebrasRef.current = lista;
       atualizarSumarios(lista);
       setQuebras((a) => (a.length === lista.length && a.every((v, i) => Math.abs(v - lista[i]) < 1) ? a : lista));
@@ -480,7 +472,9 @@ export default function EditorTexto() {
   }
   const alturaUtilRef = useRef(alturaUtil);
   alturaUtilRef.current = alturaUtil;
-  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir]);
+  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir, m.sup, m.inf, separarPaginas, cssDoc, mostrarMarcas, zoom]);
+  // Fontes que terminam de carregar mudam a altura das linhas.
+  useEffect(() => { document.fonts?.ready.then(() => medirPaginas()); }, []);
 
   // Cabeçalho e rodapé (como no Word): só ficam editáveis com clique duplo na margem ou
   // pelo botão em Inserir; um clique simples ali leva ao texto.
@@ -543,11 +537,16 @@ export default function EditorTexto() {
   // HTML do editor sem marcas temporárias da tela (células selecionadas).
   const htmlLimpo = () => editor.current.innerHTML.replace(/ data-sel="1"/g, "");
 
+  // Com as folhas separadas, refazer as páginas a cada tecla quebraria o desfazer (Ctrl+Z
+  // voltaria letra por letra): enquanto a pessoa digita, as páginas são refeitas numa pausa.
+  const esperaPaginas = useRef(null);
   function salvarHtml() {
     prepararLayout();
     renumerarNotas();
     mudarDoc({ html: htmlLimpo() });
-    medirPaginas();
+    clearTimeout(esperaPaginas.current);
+    if (secaoRef.current.separar) esperaPaginas.current = setTimeout(medirPaginas, 400);
+    else medirPaginas();
   }
 
   function cmd(c, v = null) {
@@ -1741,10 +1740,13 @@ export default function EditorTexto() {
   const arquivoAtual = atual.arquivo && (arquivos.current.get(atual.id)?.name || atual.arquivo);
   const palavras = (atual.html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").match(/\S+/g) || []).length;
   const totalPag = quebras.length + 1;
-  const textoNumero = { direita: "1", centro: "1", xdey: `Página 1 de ${totalPag}` }[atual.numPag];
+  const numeroDaPagina = (n) => ({ direita: String(n), centro: String(n), xdey: `Página ${n} de ${totalPag}` })[atual.numPag];
+  // Na folha contínua o rodapé de baixo representa todas as páginas; com as folhas separadas, é o da última.
+  const textoNumero = numeroDaPagina(separarPaginas ? totalPag : 1);
 
   return (
     <div style={{ fontFamily: FONTE_UI, borderRadius: 10, boxShadow: "0 2px 14px rgba(0,0,0,0.18)" }} onKeyDown={teclas}>
+      <style ref={estiloPagRef} />
       <style>{CSS_FONTES + CSS_PAGINA + CSS_LISTAS + cssDoc + CSS_TELA + cssSecoes + cssRevisao + (mostrarGrade ? "" : ".ed-texto td, .ed-texto th { outline: none; }")}</style>
       <input ref={arquivo} type="file" accept=".docx,.txt,.md,.html,.htm" onChange={abrirArquivo} style={{ display: "none" }} />
       <input ref={arquivoImg} type="file" accept="image/png,image/jpeg,image/gif,image/bmp" onChange={inserirImagem} style={{ display: "none" }} />
@@ -2028,6 +2030,10 @@ export default function EditorTexto() {
         </>}
 
         {abaFaixa === "exibir" && <>
+          <Grupo titulo="Modos de Exibição">
+            <Btn grande icone="📄" rotulo="Layout de Impressão" ativo={paginasSeparadas} onClick={() => { setPaginasSeparadas(true); gravar("editorTexto.paginasSeparadas", true); }} title="Folhas separadas, como serão impressas" />
+            <Btn grande icone="📜" rotulo="Rascunho" ativo={!paginasSeparadas} onClick={() => { setPaginasSeparadas(false); gravar("editorTexto.paginasSeparadas", false); }} title="Folha contínua, com marcas onde cada página termina" />
+          </Grupo>
           <Grupo titulo="Zoom">
             <Btn grande icone="🔍" rotulo="100%" onClick={() => setZoom(100)} />
             <Btn grande icone="↔" rotulo="Largura da Página" onClick={larguraDaPagina} />
@@ -2039,7 +2045,7 @@ export default function EditorTexto() {
           <Grupo titulo="Mostrar">
             <div style={sColuna}>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarRegua} onChange={(e) => { setMostrarRegua(e.target.checked); gravar("editorTexto.regua", e.target.checked); }} /> Régua</label>
-              <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarQuebras} onChange={(e) => setMostrarQuebras(e.target.checked)} /> Marcas de fim de página</label>
+              <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarQuebras} onChange={(e) => setMostrarQuebras(e.target.checked)} disabled={paginasSeparadas} /> Marcas de fim de página (rascunho)</label>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarGrade} onChange={(e) => setMostrarGrade(e.target.checked)} /> Linhas de grade das tabelas</label>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarMarcas} onChange={(e) => setMostrarMarcas(e.target.checked)} /> Marcações de revisão</label>
             </div>
@@ -2143,7 +2149,14 @@ export default function EditorTexto() {
               </div>
             )}
             {imgSel?.isConnected && <MolduraImagem zoom={zoom / 100} img={imgSel} base={editor.current} redimensionar={redimensionarImagem} posicionar={posicionarImagem} original={tamanhoOriginal} excluir={excluirImagem} />}
-            {mostrarQuebras && !celular && quebras.map((y, i) => (
+            <div ref={calcoRef} aria-hidden="true" />
+            {separarPaginas && quebras.map((y, i) => (
+              <Intervalo key={i} topo={y} m={m} extraDir={temSecaoLarga ? deltaSec : 0} fonte={estilos.normal.fonte}
+                rodape={i === 0 && atual.primeiraDiferente ? atual.rodape1 || "" : atual.rodape || ""} cabecalho={atual.cabecalho || ""}
+                numero={numeroDaPagina(i + 1)} alinhaNumero={atual.numPag === "direita" ? "right" : "center"} fundo={fundoEscuro ? COR_FUNDO_ESCURO : "#e9e6df"}
+                editar={ativarArea} />
+            ))}
+            {mostrarQuebras && !celular && !separarPaginas && quebras.map((y, i) => (
               <div key={i} style={{ position: "absolute", left: `-${m.esq}cm`, right: `-${m.dir}cm`, top: y, borderTop: "1px dashed #c9bfa8", pointerEvents: "none" }}>
                 <span style={{ position: "absolute", right: 4, top: -9, fontSize: 10, color: "#a8987a", background: "#fff", padding: "0 4px", fontFamily: "sans-serif" }}>Página {i + 2}</span>
               </div>
@@ -2196,6 +2209,25 @@ export default function EditorTexto() {
       </div>
       {contagem && <ContagemPalavras editor={editor.current} paginas={totalPag} fechar={() => setContagem(false)} />}
       {menu && <MenuTabela menu={menu} sel={selCelulas.current?.ret} op={opTabela} fechar={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+// Espaço entre duas folhas (modo Layout de Impressão): rodapé da folha de cima, fundo,
+// cabeçalho da folha de baixo. É só desenho: o texto foi empurrado para fora dele.
+function Intervalo({ topo, m, extraDir, fonte, rodape, cabecalho, numero, alinhaNumero, fundo, editar }) {
+  const folha = { background: "#fff", boxSizing: "border-box", padding: `0 ${m.dir}cm 0 ${m.esq}cm`, fontFamily: `'${fonte}', sans-serif`, overflow: "hidden", cursor: "default" };
+  const parar = (e) => e.preventDefault();
+  return (
+    <div style={{ position: "absolute", top: topo, left: `-${m.esq}cm`, right: `-${m.dir}cm`, zIndex: 2 }} onMouseDown={parar}>
+      <div style={{ ...folha, height: `${m.inf}cm`, paddingTop: "0.3cm", boxShadow: "0 6px 8px -6px rgba(0,0,0,0.25)" }} onDoubleClick={() => editar("rod")} title="Clique duas vezes para editar o rodapé">
+        <div className="ed-area ed-cabrod" style={{ border: 0 }} dangerouslySetInnerHTML={{ __html: rodape }} />
+        {numero && <div style={{ fontSize: "10pt", textAlign: alinhaNumero, color: "#555", padding: "0 4px" }}>{numero}</div>}
+      </div>
+      <div style={{ height: INTERVALO_PAGINAS, background: fundo, margin: `0 calc(-12px - ${extraDir}cm) 0 -12px` }} />
+      <div style={{ ...folha, height: `${m.sup}cm`, display: "flex", alignItems: "flex-end", paddingBottom: "0.3cm", boxShadow: "0 -6px 8px -6px rgba(0,0,0,0.25)" }} onDoubleClick={() => editar("cab")} title="Clique duas vezes para editar o cabeçalho">
+        <div className="ed-area ed-cabrod" style={{ border: 0, width: "100%" }} dangerouslySetInnerHTML={{ __html: cabecalho }} />
+      </div>
     </div>
   );
 }
