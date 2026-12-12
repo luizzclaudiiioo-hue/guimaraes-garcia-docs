@@ -77,11 +77,6 @@ export function DadosProvider({ children }) {
     }
   }
 
-  // Ao abrir o app com a OAB já cadastrada, busca os últimos 30 dias (para a página inicial e Prazos).
-  useEffect(() => {
-    if (!ultima && oab.trim() && uf.trim().length === 2) buscar({ inicio: diasAtras(30), fim: isoLocal(new Date()) });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   function alternarLida(id) {
     setLidas((prev) => {
       const novo = { ...prev };
