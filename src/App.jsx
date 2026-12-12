@@ -113,7 +113,7 @@ function SecTitle({ children }) {
   );
 }
 
-const TITULOS = { prazos: "⏱ Prazos", publicacoes: "📰 Publicações", documentos: "📄 Documentos", conversor: "🔄 PDF e conversões" };
+const TITULOS = { prazos: "⏱ Prazos", publicacoes: "📰 Publicações", documentos: "📄 Documentos", conversor: "🔄 Conversor de arquivos" };
 
 const MENU = [
   { id: "inicio", icone: "🏠", nome: "Início" },
@@ -123,7 +123,7 @@ const MENU = [
   { sec: "Ferramentas" },
   { id: "documentos", icone: "📄", nome: "Documentos" },
   { id: "texto", icone: "📝", nome: "Texto" },
-  { id: "conversor", icone: "🔄", nome: "PDF e conversões" },
+  { id: "conversor", icone: "🔄", nome: "Conversor de arquivos" },
 ];
 // No celular: quatro botões e "Mais" com o resto.
 const BARRA = ["inicio", "prazos", "publicacoes", "documentos"];
@@ -454,7 +454,7 @@ export default function App() {
     <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
       <main className="lay-main">
-      <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto" }}>
+      <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto", width: "100%" }}>
 
         {TITULOS[aba] && <h1 className="lay-titulo">{TITULOS[aba]}</h1>}
 
