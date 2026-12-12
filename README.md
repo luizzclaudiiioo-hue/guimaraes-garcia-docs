@@ -25,6 +25,24 @@ npm run dev
 
 Acesse http://localhost:5173
 
+## Testes
+
+```bash
+npm test
+```
+
+Confere a contagem de prazos (`src/prazos.js`: feriados móveis, Carnaval, recesso e
+suspensão de 20/12 a 20/01, feriados locais, prazo em dobro, leitura do prazo no texto) e
+as contas do contrato de honorários (`src/parcelas.js`: valores, parcelas, datas e soma).
+Os testes ficam em `tests/` e usam só o Node, sem instalar nada a mais. Rode antes de
+mudar essas regras.
+
+## Desempenho
+
+O logo fica em `src/assets/logo.png` (não embutido no código). As abas Publicações,
+Converter e Texto são baixadas só quando abertas; se o app for atualizado com a página
+aberta, a aba recarrega a página uma vez para pegar a versão nova.
+
 ## Gerador de documentos
 
 - **Kit do cliente**: escolhe vários documentos (procuração, contrato, justiça gratuita,
