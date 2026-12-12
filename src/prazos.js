@@ -72,17 +72,55 @@ export function lerExtras(texto) {
   return s;
 }
 
-// Devolve { publicacao, inicio, vencimento, diasCorridos } (datas UTC) ou null.
-export function calcularPrazo(disponibilizacao, dias, { extras = new Set(), emDobro = false } = {}) {
+// Devolve { publicacao, inicio, vencimento, dias, corridos, pulados } (datas UTC) ou null.
+// corridos: conta todos os dias (ex.: processo penal); começa no 1º dia com expediente após a
+// publicação e, se terminar em dia sem expediente, passa para o próximo dia com expediente.
+export function calcularPrazo(disponibilizacao, dias, { extras = new Set(), emDobro = false, corridos = false } = {}) {
   const d0 = lerIso(disponibilizacao);
   const n = Math.max(1, Math.floor(Number(dias) || 0)) * (emDobro ? 2 : 1);
   if (!d0) return null;
   const publicacao = proximoUtil(d0, extras, false);
-  const inicio = proximoUtil(publicacao, extras, true);
-  let vencimento = inicio;
-  for (let i = 1; i < n; i++) vencimento = proximoUtil(vencimento, extras, true);
-  return { publicacao, inicio, vencimento, dias: n };
+  let inicio, vencimento;
+  if (corridos) {
+    inicio = proximoUtil(publicacao, extras, false);
+    vencimento = somarDias(inicio, n - 1);
+    if (!util(vencimento, extras, false)) vencimento = proximoUtil(vencimento, extras, false);
+  } else {
+    inicio = proximoUtil(publicacao, extras, true);
+    vencimento = inicio;
+    for (let i = 1; i < n; i++) vencimento = proximoUtil(vencimento, extras, true);
+  }
+  return { publicacao, inicio, vencimento, dias: n, corridos, pulados: diasPulados(d0, vencimento, extras, corridos) };
 }
+
+// Por que o prazo andou mais que o calendário: feriados, feriados locais e suspensões
+// (sem contar fins de semana) entre a disponibilização e o vencimento, em frases curtas.
+export function diasPulados(d0, vencimento, extras = new Set(), corridos = false) {
+  const motivos = [];
+  let suspenso = null, recessoVisto = null;
+  for (let x = somarDias(d0, 1); x < vencimento; x = somarDias(x, 1)) {
+    const k = iso(x), ano = x.getUTCFullYear();
+    if (!corridos && suspensao(x)) {
+      const ini = x.getUTCMonth() === 11 ? ano : ano - 1;
+      if (suspenso !== ini) { suspenso = ini; motivos.push(`prazos suspensos de 20/12/${ini} a 20/01/${ini + 1} (CPC, art. 220)`); }
+      continue;
+    }
+    if (corridos && recesso(x)) {
+      const ini = x.getUTCMonth() === 11 ? ano : ano - 1;
+      if (recessoVisto !== ini) { recessoVisto = ini; motivos.push(`recesso forense de 20/12/${ini} a 06/01/${ini + 1}`); }
+      continue;
+    }
+    const sem = x.getUTCDay();
+    if (sem === 0 || sem === 6) continue;
+    const nome = feriados(ano).get(k);
+    if (nome) motivos.push(`${nome} (${dataBR(x).slice(0, 5)})`);
+    else if (extras.has(k)) motivos.push(`feriado local ou suspensão (${dataBR(x).slice(0, 5)})`);
+  }
+  return [...new Set(motivos)];
+}
+
+const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+export const diaSemana = (d) => (d ? SEMANA[d.getUTCDay()] : "");
 
 // Dias úteis de hoje até o vencimento (0 = vence hoje; negativo = vencido).
 export function diasUteisAte(vencimento, { extras = new Set(), hoje = new Date() } = {}) {
@@ -103,4 +141,10 @@ export function prazoNoTexto(texto) {
   if (!m) return null;
   const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMEROS[m[1]];
   return n && n <= 120 ? n : null;
+}
+
+// Dias de calendário de hoje até o vencimento (0 = vence hoje; negativo = vencido).
+export function diasCorridosAte(vencimento, { hoje = new Date() } = {}) {
+  const h = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return Math.round((vencimento.getTime() - h) / 86400000);
 }

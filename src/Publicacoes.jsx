@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { calcularPrazo, dataBR as dataPrazo, diasUteisAte, lerExtras, prazoNoTexto } from "./prazos.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { calcularPrazo, dataBR as dataPrazo, lerExtras, prazoNoTexto } from "./prazos.js";
+import CalculadoraPrazo, { dataComDia, faltaPara, situacao } from "./CalculadoraPrazo.jsx";
 
 const GOLD = "#9a6e1e";
 const GOLD_L = "#b8891f";
@@ -15,15 +16,8 @@ Publicação:`;
 const sLabel = { display: "block", fontSize: 11, color: "#555555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
 const sInput = { width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.06)", border: "1px solid rgba(90,122,90,0.3)", borderRadius: 8, color: "#2a2a2a", fontSize: 14, padding: "10px 12px", fontFamily: "sans-serif", outline: "none" };
 const sBtn = (dis) => ({ marginTop: 16, width: "100%", padding: "14px 0", background: dis ? "rgba(201,168,76,0.3)" : `linear-gradient(135deg, ${GOLD}, ${GOLD_L})`, border: "none", borderRadius: 10, color: "#1a2940", fontSize: 15, fontWeight: "bold", cursor: dis ? "not-allowed" : "pointer", fontFamily: "sans-serif", letterSpacing: 1 });
-const sMiniInput = { width: 52, boxSizing: "border-box", padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13, fontFamily: "sans-serif" };
-
-// Cor e texto do aviso de prazo, conforme os dias úteis que faltam.
-function situacao(falta) {
-  if (falta < 0) return { cor: "#8a3a1a", fundo: "rgba(138,58,26,0.12)", texto: "VENCIDO" };
-  if (falta === 0) return { cor: "#8a3a1a", fundo: "rgba(138,58,26,0.12)", texto: "VENCE HOJE" };
-  if (falta <= 3) return { cor: "#8a5a10", fundo: "rgba(230,160,40,0.18)", texto: `faltam ${falta} dia${falta > 1 ? "s" : ""} úte${falta > 1 ? "is" : "il"}` };
-  return { cor: "#2f5a2f", fundo: "rgba(74,122,74,0.12)", texto: `faltam ${falta} dias úteis` };
-}
+// fontSize 16: o iPhone não dá zoom na tela ao tocar no campo.
+const sMiniInput = { width: 64, boxSizing: "border-box", padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.25)", fontSize: 16, fontFamily: "sans-serif", background: "#fff" };
 
 const sLink = { background: "none", border: "none", padding: "6px 0", color: GOLD, cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", textDecoration: "underline" };
 
@@ -73,13 +67,71 @@ export default function Publicacoes() {
   const [verFeriados, setVerFeriados] = useState(false);
   const [porVencimento, setPorVencimento] = useState(() => ler("pub_por_vencimento", false));
   const extras = useMemo(() => lerExtras(feriadosTexto), [feriadosTexto]);
+  // Calculadora avulsa
+  const [calcAberta, setCalcAberta] = useState(() => ler("pub_calc_aberta", true));
+  const [calc, setCalc] = useState(() => ({ data: isoLocal(new Date()), dias: ler("pub_prazo_padrao", 5) || 15, dobro: false, corridos: false }));
+  const calcRef = useRef(null);
+  const feriadosRef = useRef(null);
+
+  // Escolhas de prazo guardadas no servidor (valem em todos os aparelhos); sem servidor, só no navegador.
+  // nuvem: carregando | ok | local (banco não configurado) | erro
+  const [nuvem, setNuvem] = useState("carregando");
+  const nuvemPronta = useRef(false);
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/prazos");
+        if (res.status === 501) { if (vivo) setNuvem("local"); return; }
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) throw new Error();
+        if (!vivo) return;
+        if (data.dados) {
+          const d = data.dados;
+          setPrazoPadrao(d.prazoPadrao ?? 5); gravar("pub_prazo_padrao", d.prazoPadrao ?? 5);
+          setFeriadosTexto(d.feriados || ""); gravar("pub_feriados", d.feriados || "");
+          setPrazos(d.prazos || {}); gravar("pub_prazos", d.prazos || {});
+        }
+        nuvemPronta.current = data.dados ? "aplicado" : "enviar"; // sem nada no servidor: envia o que está aqui
+        setNuvem("ok");
+      } catch {
+        if (vivo) setNuvem("erro");
+      }
+    })();
+    return () => { vivo = false; };
+  }, []);
+  useEffect(() => {
+    if (!nuvemPronta.current) return;
+    if (nuvemPronta.current === "aplicado") { nuvemPronta.current = "enviar"; return; } // acabou de vir do servidor
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/prazos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prazoPadrao, feriados: feriadosTexto, prazos }) });
+        setNuvem(res.ok ? "ok" : "erro");
+      } catch { setNuvem("erro"); }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [prazoPadrao, feriadosTexto, prazos, nuvem === "carregando"]);
 
   function mudarPrazo(id, campo, valor) {
     setPrazos((prev) => {
-      const novo = { ...prev, [id]: { ...prev[id], [campo]: valor } };
+      const item = { ...prev[id], [campo]: valor };
+      if (valor === undefined || valor === false) delete item[campo];
+      const novo = { ...prev, [id]: item };
+      if (!Object.keys(item).length) delete novo[id];
       gravar("pub_prazos", novo);
       return novo;
     });
+  }
+
+  function abrirNaCalculadora(p, pz) {
+    setCalc({ data: String(p.data).slice(0, 10), dias: pz.diasBase || prazoPadrao || 5, dobro: !!prazos[p.id]?.dobro, corridos: !!prazos[p.id]?.corridos });
+    setCalcAberta(true); gravar("pub_calc_aberta", true);
+    setTimeout(() => calcRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
+  function abrirFeriados() {
+    setVerFeriados(true);
+    setTimeout(() => feriadosRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
   }
 
   // Prazo de cada publicação: o escolhido, o que aparece no texto, ou o padrão.
@@ -87,11 +139,13 @@ export default function Publicacoes() {
     if (p.cancelada) return { dias: 0, origem: "cancelada" };
     const escolhido = prazos[p.id]?.dias;
     const doTexto = prazoNoTexto(p.texto);
-    const dias = escolhido ?? doTexto ?? prazoPadrao;
+    const original = doTexto ?? prazoPadrao; // o que valeria sem a escolha manual
+    const dias = escolhido ?? original;
     const origem = escolhido != null ? "escolhido" : doTexto ? "texto" : "padrao";
-    if (!dias) return { dias: 0, origem };
-    const r = calcularPrazo(p.data, dias, { extras, emDobro: !!prazos[p.id]?.dobro });
-    return r ? { ...r, diasBase: dias, origem, falta: diasUteisAte(r.vencimento, { extras }) } : { dias: 0, origem };
+    const base = { diasBase: dias, origem, original, origemOriginal: doTexto ? "lido no texto" : "padrão" };
+    if (!dias) return { dias: 0, ...base };
+    const r = calcularPrazo(p.data, dias, { extras, emDobro: !!prazos[p.id]?.dobro, corridos: !!prazos[p.id]?.corridos });
+    return r ? { ...r, ...base, falta: faltaPara(r, extras) } : { dias: 0, ...base };
   }
 
   async function buscar() {
@@ -151,6 +205,29 @@ export default function Publicacoes() {
     <>
       {/* Caixinhas de marcar maiores, mais fáceis de tocar no celular. */}
       <style>{`.pub-lista input[type="checkbox"] { width: 18px; height: 18px; vertical-align: middle; margin: 0 6px 0 0; }`}</style>
+      <div ref={calcRef} style={{ scrollMarginTop: 12 }}>
+        <CalculadoraPrazo valor={calc} onChange={setCalc} extras={extras} aberta={calcAberta}
+          onAlternar={() => { setCalcAberta(!calcAberta); gravar("pub_calc_aberta", !calcAberta); }} onFeriados={abrirFeriados} />
+      </div>
+      <div style={{ fontFamily: "sans-serif", fontSize: 13, color: "#555", margin: "0 0 18px", display: "flex", gap: "8px 14px", flexWrap: "wrap", alignItems: "center" }}>
+        <label>Prazo padrão: <input type="number" inputMode="numeric" min={0} max={120} value={prazoPadrao} onChange={(e) => { const v = Math.min(120, Math.max(0, Number(e.target.value) || 0)); setPrazoPadrao(v); gravar("pub_prazo_padrao", v); }} style={sMiniInput} /> dias úteis</label>
+        <span style={{ color: "#888", fontSize: 12 }}>quando a publicação não diz o prazo (CPC, art. 218, § 3º: 5 dias)</span>
+        <button onClick={() => setVerFeriados((v) => !v)} style={{ ...sLink, padding: "4px 0" }}>{verFeriados ? "Fechar feriados" : `Feriados locais e suspensões${extras.size ? ` (${extras.size})` : ""}`}</button>
+        <span style={{ fontSize: 12, color: nuvem === "ok" ? "#2f5a2f" : "#888", flexBasis: "100%" }}>
+          {nuvem === "ok" && "✓ Prazos, padrão e feriados salvos no servidor: valem no computador e no celular."}
+          {nuvem === "local" && "Prazos, padrão e feriados ficam só neste navegador (o banco de dados do servidor ainda não foi ligado)."}
+          {nuvem === "erro" && "Sem contato com o servidor agora: as mudanças ficam neste navegador e serão enviadas na próxima alteração."}
+        </span>
+      </div>
+      {verFeriados && (
+        <div ref={feriadosRef} style={{ fontFamily: "sans-serif", fontSize: 13, color: "#555", margin: "-8px 0 18px", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px", lineHeight: 1.5 }}>
+          Já contam sozinhos: fins de semana, feriados nacionais, Carnaval, Sexta-feira Santa, Corpus Christi e a suspensão de 20/12 a 20/01 (CPC, art. 220).
+          Acrescente feriados municipais e estaduais e dias de suspensão do tribunal, uma data por linha (dd/mm/aaaa):
+          <textarea value={feriadosTexto} onChange={(e) => { setFeriadosTexto(e.target.value); gravar("pub_feriados", e.target.value); }} placeholder={"25/01/2027 (aniversário de São Paulo)\n09/07/2027 (Revolução Constitucionalista)"}
+            style={{ ...sInput, minHeight: 90, marginTop: 8, fontSize: 16 }} />
+        </div>
+      )}
+      <div style={{ fontFamily: "Georgia, serif", color: GOLD, fontSize: 17, fontWeight: "bold", margin: "0 0 10px" }}>📰 Publicações do DJEN</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 12 }}>
         <div>
           <label style={sLabel}>Nº OAB</label>
@@ -187,10 +264,6 @@ export default function Publicacoes() {
               </label>
             </span>
           </div>
-          <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", margin: "-4px 0 12px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <label>Prazo padrão: <input type="number" min={0} max={120} value={prazoPadrao} onChange={(e) => { const v = Math.max(0, Number(e.target.value) || 0); setPrazoPadrao(v); gravar("pub_prazo_padrao", v); }} style={sMiniInput} /> dias úteis <span style={{ color: "#888" }}>(quando a publicação não diz o prazo; CPC, art. 218, § 3º: 5 dias)</span></label>
-            <button onClick={() => setVerFeriados((v) => !v)} style={{ ...sLink, fontSize: 12 }}>{verFeriados ? "Fechar" : `Feriados locais e suspensões${extras.size ? ` (${extras.size})` : ""}`}</button>
-          </div>
           {incompleto && (
             <p style={{ fontFamily: "sans-serif", fontSize: 13, color: "#8a3a1a", background: "rgba(138,58,26,0.08)", borderRadius: 8, padding: "8px 12px", margin: "0 0 12px" }}>
               {lista.length === 0
@@ -198,18 +271,9 @@ export default function Publicacoes() {
                 : <>⚠️ O DJEN tem {totalDjen} publicações neste período, mas só {lista.length} vieram nesta busca. Reduza o período (por exemplo, um mês de cada vez) para ver todas.</>}
             </p>
           )}
-          {verFeriados && (
-            <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", marginBottom: 14, background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px" }}>
-              Já contam: fins de semana, feriados nacionais, Carnaval, Sexta-feira Santa, Corpus Christi e o recesso de 20/12 a 20/01 (CPC, art. 220).
-              Acrescente aqui feriados municipais/estaduais e dias de suspensão de prazos do tribunal (uma data por linha, dd/mm/aaaa):
-              <textarea value={feriadosTexto} onChange={(e) => { setFeriadosTexto(e.target.value); gravar("pub_feriados", e.target.value); }} placeholder={"25/01/2027 (aniversário de São Paulo)\n09/07/2027 (Revolução Constitucionalista)"}
-                style={{ ...sInput, minHeight: 80, marginTop: 8, fontSize: 13 }} />
-            </div>
-          )}
-
           {lista.length > 0 && (
             <p style={{ fontFamily: "sans-serif", fontSize: 11, color: "#777", margin: "0 0 12px", lineHeight: 1.5 }}>
-              Prazos calculados em dias úteis a partir da disponibilização no DJEN (publicação no 1º dia útil seguinte; contagem a partir do dia útil seguinte à publicação). É uma estimativa: confira feriados locais, suspensões do tribunal e regras especiais (ex.: prazos em dias corridos, Juizado Especial Criminal).
+              Contagem a partir da disponibilização no DJEN: publicação no 1º dia útil seguinte e prazo a partir do dia útil seguinte à publicação. É uma estimativa: confira feriados locais, suspensões do tribunal e regras especiais.
             </p>
           )}
           {visiveis.length === 0 && (
@@ -218,7 +282,7 @@ export default function Publicacoes() {
 
           {visiveis.map(({ p, pz }) => {
             const lida = !!lidas[p.id];
-            const sit = pz.vencimento ? situacao(pz.falta) : null;
+            const sit = pz.vencimento ? situacao(pz.falta, pz.corridos) : null;
             const aberta = !!abertas[p.id];
             const resumo = resumos[p.id];
             const longo = p.texto.length > 400;
@@ -245,14 +309,26 @@ export default function Publicacoes() {
                   Publicação cancelada pelo tribunal{p.motivoCancelamento ? `: ${p.motivoCancelamento}` : ""}. Sem prazo a contar.
                 </div>
                 ) : (
-                <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#444", margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
-                  <span>⏱ Prazo: <input type="number" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.max(0, Number(e.target.value) || 0))} style={sMiniInput} title="0 = sem prazo" /> dias úteis
-                    {pz.origem === "texto" && <span style={{ color: "#777" }}> (lido no texto)</span>}
-                    {pz.origem === "padrao" && pz.diasBase > 0 && <span style={{ color: "#777" }} title="Sem prazo no texto: CPC, art. 218, § 3º (5 dias), ou o padrão que você definiu"> (padrão)</span>}</span>
-                  <label style={{ cursor: "pointer" }}><input type="checkbox" checked={!!prazos[p.id]?.dobro} onChange={(e) => mudarPrazo(p.id, "dobro", e.target.checked)} /> em dobro</label>
+                <div style={{ fontFamily: "sans-serif", fontSize: 13, color: "#444", margin: "0 0 10px", padding: "10px 12px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", lineHeight: 1.5 }}>
+                  <div style={{ display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
+                    <span style={{ whiteSpace: "nowrap" }}>⏱ Prazo: <input type="number" inputMode="numeric" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.min(120, Math.max(0, Number(e.target.value) || 0)))} style={sMiniInput} aria-label="Dias de prazo (0 = sem prazo)" /> dias{" "}
+                      <select value={prazos[p.id]?.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
+                        <option value="uteis">úteis</option><option value="corridos">corridos</option>
+                      </select></span>
+                    {pz.origem !== "escolhido" && pz.diasBase > 0 && <span style={{ color: "#777" }}>({pz.origem === "texto" ? "lido no texto" : "padrão"})</span>}
+                    <label style={{ cursor: "pointer" }}><input type="checkbox" checked={!!prazos[p.id]?.dobro} onChange={(e) => mudarPrazo(p.id, "dobro", e.target.checked)} /> em dobro</label>
+                    {pz.origem === "escolhido" && pz.original !== pz.diasBase && (
+                      <button onClick={() => mudarPrazo(p.id, "dias", undefined)} style={{ ...sLink, padding: 0, fontSize: 13 }}>voltar para {pz.original} ({pz.origemOriginal})</button>
+                    )}
+                  </div>
                   {pz.vencimento
-                    ? <span>Publicada {dataPrazo(pz.publicacao)} · início {dataPrazo(pz.inicio)} · <strong style={{ color: sit.cor }}>vence {dataPrazo(pz.vencimento)}</strong></span>
-                    : <span style={{ color: "#777" }}>sem prazo</span>}
+                    ? <>
+                        <div style={{ marginTop: 6 }}><strong style={{ color: sit.cor, fontSize: 15 }}>Vence {dataComDia(pz.vencimento)}</strong></div>
+                        <div style={{ color: "#555" }}>Publicada {dataPrazo(pz.publicacao)} · 1º dia {dataPrazo(pz.inicio)} · {pz.dias} dias {pz.corridos ? "corridos" : "úteis"}</div>
+                        {pz.pulados.length > 0 && <div style={{ color: "#6a4a10", fontSize: 12 }}>Não contou: {pz.pulados.join("; ")}.</div>}
+                      </>
+                    : <div style={{ color: "#777", marginTop: 4 }}>Sem prazo (0 dias). Digite o número de dias para calcular.</div>}
+                  <button onClick={() => abrirNaCalculadora(p, pz)} style={{ ...sLink, padding: "4px 0 0", fontSize: 13 }}>Abrir na calculadora</button>
                 </div>
                 )}
                 {resumo && (

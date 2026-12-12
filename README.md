@@ -69,6 +69,20 @@ prazo e "em dobro". Feriados locais e suspensões do tribunal são cadastrados n
 aba. A lista pode ser ordenada por vencimento e destaca os prazos vencidos ou que vencem
 em até 3 dias úteis. É uma estimativa: confira antes. Código: `src/prazos.js`.
 
+No topo da aba fica o quadro **⏱ Calcular prazo**, que calcula um prazo avulso sem buscar no
+DJEN (data de disponibilização, número de dias, em dobro, dias úteis ou corridos) e diz o
+que não foi contado (feriados, suspensões). Cada publicação tem "Abrir na calculadora".
+Em dias corridos, o prazo começa no 1º dia com expediente após a publicação e, se terminar
+em dia sem expediente, passa para o próximo. Código: `src/CalculadoraPrazo.jsx`.
+
+**Prazos em todos os aparelhos.** O prazo escolhido em cada publicação, o prazo padrão e os
+feriados locais ficam guardados no servidor (`api/prazos.js`), para valer no computador e no
+celular. Para ligar: na Vercel, abra o projeto → **Storage** → **Create Database** →
+**Upstash for Redis** (plano gratuito) → conecte ao projeto. A Vercel cria sozinha as
+variáveis `KV_REST_API_URL` e `KV_REST_API_TOKEN` (também valem `UPSTASH_REDIS_REST_URL` e
+`UPSTASH_REDIS_REST_TOKEN`). Depois, publique de novo. Sem isso, a aba avisa e guarda só
+no navegador, como antes.
+
 A consulta pede 50 itens por página (acima disso o DJEN pode devolver a lista vazia) e
 traz até 1.000 publicações por busca; se o DJEN tiver mais, a aba avisa e mostra "X de Y".
 Publicações repetidas são removidas, as canceladas pelo tribunal aparecem como

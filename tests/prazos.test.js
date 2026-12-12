@@ -2,7 +2,7 @@
 // As datas esperadas foram contadas à mão no calendário, com as regras descritas no README.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calcularPrazo, diasUteisAte, feriados, lerExtras, prazoNoTexto, dataBR, lerIso } from "../src/prazos.js";
+import { calcularPrazo, diasUteisAte, diasCorridosAte, diaSemana, feriados, lerExtras, prazoNoTexto, dataBR, lerIso } from "../src/prazos.js";
 
 const iso = (d) => d.toISOString().slice(0, 10);
 const prazo = (disp, dias, opcoes) => {
@@ -121,4 +121,39 @@ test("prazo lido no texto da intimação", () => {
 test("dataBR", () => {
   assert.equal(dataBR(lerIso("2027-01-05")), "05/01/2027");
   assert.equal(dataBR(null), "");
+});
+
+test("prazo em dias corridos: conta fim de semana e termina em dia útil", () => {
+  // Segunda 02/03/2026 → publicada 03/03 → começa 04/03; 5 dias corridos → domingo 08/03 → segunda 09/03.
+  const r = calcularPrazo("2026-03-02", 5, { corridos: true });
+  assert.equal(iso(r.inicio), "2026-03-04");
+  assert.equal(iso(r.vencimento), "2026-03-09");
+  assert.equal(r.corridos, true);
+  // 10 dias corridos a partir de 04/03 → sexta 13/03 (dia útil, fica).
+  assert.equal(iso(calcularPrazo("2026-03-02", 10, { corridos: true }).vencimento), "2026-03-13");
+});
+
+test("dias corridos não param de 07/01 a 20/01, só no recesso", () => {
+  // Quinta 17/12/2026 → publicada 18/12 → começa no 1º dia com expediente: quinta 07/01/2027.
+  // 5 dias corridos: 07 a 11/01 → segunda 11/01/2027.
+  const r = calcularPrazo("2026-12-17", 5, { corridos: true });
+  assert.equal(iso(r.inicio), "2027-01-07");
+  assert.equal(iso(r.vencimento), "2027-01-11");
+  assert.deepEqual(r.pulados, ["recesso forense de 20/12/2026 a 06/01/2027"]);
+});
+
+test("lista do que foi pulado: feriados, feriados locais e suspensão", () => {
+  assert.deepEqual(calcularPrazo("2026-04-02", 15).pulados, ["Sexta-feira Santa (03/04)", "Tiradentes (21/04)"]);
+  assert.deepEqual(calcularPrazo("2026-03-02", 5, { extras: lerExtras("05/03/2026") }).pulados, ["feriado local ou suspensão (05/03)"]);
+  assert.deepEqual(calcularPrazo("2026-12-09", 15).pulados, ["prazos suspensos de 20/12/2026 a 20/01/2027 (CPC, art. 220)"]);
+  assert.deepEqual(calcularPrazo("2026-03-02", 5).pulados, []);
+});
+
+test("dia da semana e dias corridos até o vencimento", () => {
+  assert.equal(diaSemana(lerIso("2027-02-02")), "ter");
+  assert.equal(diaSemana(null), "");
+  const hoje = new Date(2026, 2, 2); // 02/03/2026, horário local
+  assert.equal(diasCorridosAte(lerIso("2026-03-09"), { hoje }), 7);
+  assert.equal(diasCorridosAte(lerIso("2026-03-02"), { hoje }), 0);
+  assert.equal(diasCorridosAte(lerIso("2026-02-28"), { hoje }), -2);
 });
