@@ -31,6 +31,8 @@ const FORMATOS_LISTA = {
   letras: [["LOWER_LETTER", "%1)"], ["LOWER_ROMAN", "%2)"], ["DECIMAL", "%3."]],
 };
 const MARCADORES = ["\u2022", "\u25E6", "\u25AA"];
+// Biblioteca de Marcadores (<ul data-marca>): símbolo do primeiro nível.
+const MARCAS_LISTA = { circulo: "\u25E6", quadrado: "\u25AA", losango: "\u2756", seta: "\u27A2", visto: "\u2713", travessao: "\u2013" };
 
 function configNumeracao(d) {
   const recuo = (n, largo) => ({ paragraph: { indent: { left: 720 + 540 * n, hanging: largo ? 360 + 180 * n : 360 }, spacing: { before: 0 } } });
@@ -42,9 +44,9 @@ function configNumeracao(d) {
       return { level: n, format: d.LevelFormat[formato], text: t, alignment: d.AlignmentType.LEFT, style: recuo(n, nome === "juridico") };
     }),
   }));
-  config.push({
-    reference: "marcadores",
-    levels: Array.from({ length: 9 }, (_, n) => ({ level: n, format: d.LevelFormat.BULLET, text: MARCADORES[n % 3], alignment: d.AlignmentType.LEFT, style: recuo(n) })),
+  for (const [nome, primeiro] of [["", MARCADORES[0]], ...Object.entries(MARCAS_LISTA)]) config.push({
+    reference: nome ? `marcadores-${nome}` : "marcadores",
+    levels: Array.from({ length: 9 }, (_, n) => ({ level: n, format: d.LevelFormat.BULLET, text: n === 0 ? primeiro : MARCADORES[n % 3], alignment: d.AlignmentType.LEFT, style: recuo(n) })),
   });
   return config;
 }
@@ -316,7 +318,7 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
   let instanciaLista = 0; // cada lista recomeça do 1
   const ultimaLista = new Map(); // formato → { instância, itens } da última lista
   function lista(el, nivel, ref, inst, out) {
-    const r = el.tagName === "OL" ? ref : "marcadores";
+    const r = el.tagName === "OL" ? ref : MARCAS_LISTA[el.dataset.marca] ? `marcadores-${el.dataset.marca}` : "marcadores";
     for (const filho of el.children) {
       if (filho.tagName === "LI") {
         out.push(paragrafo(filho, { numbering: { reference: r, level: Math.min(nivel, 8), instance: inst } }));

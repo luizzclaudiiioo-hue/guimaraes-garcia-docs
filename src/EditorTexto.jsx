@@ -185,6 +185,7 @@ function formatoNoCursor(sel) {
   if (b && b.closest(".ed-texto")) {
     const bs = getComputedStyle(b);
     const ind = parseFloat(bs.textIndent) || 0;
+    out.alinhamento = { start: "left", end: "right", left: "left", right: "right", center: "center", justify: "justify" }[bs.textAlign] || "left";
     out.par = { esq: arred(((parseFloat(bs.marginLeft) || 0) - (ind < 0 ? -ind : 0)) / CM), dir: arred((parseFloat(bs.marginRight) || 0) / CM), antes: arred((parseFloat(bs.marginTop) || 0) * PX_PT, 0.5), depois: arred((parseFloat(bs.marginBottom) || 0) * PX_PT, 0.5), primeira: arred(ind / CM) };
   }
   return out;
@@ -229,9 +230,28 @@ function Btn({ icone, rotulo, grande, ativo, onClick, title }) {
   );
 }
 
-// Botão com menu suspenso.
-function Menu({ icone, rotulo, grande, title, itens }) {
-  const [aberto, setAberto] = useState(false);
+// Lista suspensa dos botões da faixa. "itens": [rótulo, ação] (rótulo pode ser JSX), null para
+// uma linha divisória, { titulo } para um cabeçalho; ou uma função (fechar) => JSX.
+function ListaSuspensa({ itens, fechar, topo, largMin = 220 }) {
+  const conteudo = typeof itens === "function" ? itens(fechar) : itens.map((it, i) => {
+    if (it === null) return <div key={i} style={{ height: 1, background: "#e6dfd0", margin: "4px 0" }} />;
+    if (!Array.isArray(it)) return <div key={i} style={{ padding: "6px 12px 3px", fontSize: 11.5, fontWeight: 600, color: "#6b5a3a", background: "#f7f3ea" }}>{it.titulo}</div>;
+    const [t, f] = it;
+    return (
+      <button key={i} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); f(); }}
+        onMouseEnter={(e) => { e.currentTarget.style.background = "#f4eee2"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
+        style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
+    );
+  });
+  return (
+    <div data-sem-foco onMouseDown={(e) => { if (!e.target.closest("input")) e.preventDefault(); }}
+      style={{ position: "absolute", top: topo, left: 0, zIndex: 30, background: "#fff", border: "1px solid #d0c8b6", borderRadius: 4, boxShadow: "0 4px 16px rgba(0,0,0,0.18)", padding: "4px 0", minWidth: largMin }}>
+      {conteudo}
+    </div>
+  );
+}
+
+function useFecharFora(aberto, setAberto) {
   const ref = useRef(null);
   useEffect(() => {
     if (!aberto) return;
@@ -239,21 +259,124 @@ function Menu({ icone, rotulo, grande, title, itens }) {
     window.addEventListener("mousedown", fora);
     return () => window.removeEventListener("mousedown", fora);
   }, [aberto]);
+  return ref;
+}
+
+// Botão com menu suspenso.
+function Menu({ icone, rotulo, grande, title, itens, largMin }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useFecharFora(aberto, setAberto);
   return (
     <span ref={ref} style={{ position: "relative" }}>
-      <Btn grande={grande} icone={icone} rotulo={rotulo ? `${rotulo} ▾` : "▾"} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />
-      {aberto && (
-        <div style={{ position: "absolute", top: grande ? 68 : 28, left: 0, zIndex: 30, background: "#fff", border: "1px solid #d0c8b6", borderRadius: 4, boxShadow: "0 4px 16px rgba(0,0,0,0.18)", padding: "4px 0", minWidth: 220 }}>
-          {itens.map(([t, f]) => (
-            <button key={t} onMouseDown={(e) => e.preventDefault()} onClick={() => { setAberto(false); f(); }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "#f4eee2"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
-              style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
-          ))}
-        </div>
-      )}
+      {grande || rotulo
+        ? <Btn grande={grande} icone={icone} rotulo={rotulo ? `${rotulo} ▾` : "▾"} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />
+        : <BotaoSeta icone={icone} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />}
+      {aberto && <ListaSuspensa itens={itens} fechar={() => setAberto(false)} topo={grande ? 68 : 28} largMin={largMin} />}
     </span>
   );
 }
+
+const SETA = <svg width="7" height="4" viewBox="0 0 7 4" style={{ display: "block" }}><path d="M0 0h7L3.5 4z" fill="#555" /></svg>;
+const corDaBorda = (ativo, sobre) => (ativo ? "#d8bf86" : sobre ? "#e2d8c2" : "transparent");
+const iconeDe = (icone, tam = 17) => (typeof icone === "string" && icone.startsWith("@") ? <Icone n={icone.slice(1)} tam={tam} /> : icone);
+
+// Botão pequeno que só abre menu: ícone + setinha, como os do Word.
+function BotaoSeta({ icone, ativo, title, onClick }) {
+  const [sobre, setSobre] = useState(false);
+  return (
+    <button onClick={onClick} title={title} onMouseEnter={() => setSobre(true)} onMouseLeave={() => setSobre(false)}
+      style={{ display: "flex", alignItems: "center", gap: 3, height: 26, padding: "0 4px", background: ativo ? "#f0e2c2" : sobre ? "#efe8d8" : "transparent", border: `1px solid ${corDaBorda(ativo, sobre)}`, borderRadius: 3, cursor: "pointer", color: "#3a3a3a", fontFamily: FONTE_UI, fontSize: 14 }}>
+      {icone && <span style={{ display: "flex", lineHeight: 1 }}>{iconeDe(icone)}</span>}{SETA}
+    </button>
+  );
+}
+
+// Botão dividido do Word: a parte da esquerda aplica, a seta abre as opções.
+function Dividido({ icone, ativo, title, tituloSeta, onClick, itens, largMin }) {
+  const [aberto, setAberto] = useState(false);
+  const [sobre, setSobre] = useState(null); // "a" | "b"
+  const ref = useFecharFora(aberto, setAberto);
+  const borda = corDaBorda(ativo || aberto, sobre);
+  const parte = (lado) => ({ display: "flex", alignItems: "center", justifyContent: "center", height: 26, border: 0, cursor: "pointer", fontFamily: FONTE_UI, color: "#3a3a3a", fontSize: 14,
+    background: (lado === "a" && ativo) || (lado === "b" && aberto) ? "#f0e2c2" : sobre === lado ? "#efe8d8" : "transparent" });
+  return (
+    <span ref={ref} style={{ position: "relative", display: "inline-flex", border: `1px solid ${borda}`, borderRadius: 3 }} onMouseLeave={() => setSobre(null)}>
+      <button onClick={onClick} title={title} onMouseEnter={() => setSobre("a")} style={{ ...parte("a"), minWidth: 24, padding: "0 3px", borderRadius: "3px 0 0 3px" }}>{iconeDe(icone)}</button>
+      <button onClick={() => setAberto((x) => !x)} title={tituloSeta || title} onMouseEnter={() => setSobre("b")} style={{ ...parte("b"), width: 13, padding: 0, borderLeft: `1px solid ${sobre ? "#e2d8c2" : "transparent"}`, borderRadius: "0 3px 3px 0" }}>{SETA}</button>
+      {aberto && <ListaSuspensa itens={itens} fechar={() => setAberto(false)} topo={28} largMin={largMin} />}
+    </span>
+  );
+}
+
+// Ícone com a barrinha de cor embaixo (cor da fonte, realce, sombreamento).
+function ComCor({ children, cor }) {
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+      <span style={{ height: 15, display: "flex", alignItems: "flex-end" }}>{children}</span>
+      <span style={{ width: 16, height: 4, marginTop: 1, background: cor || "transparent", border: cor ? 0 : "1px solid #999", boxSizing: "border-box" }} />
+    </span>
+  );
+}
+
+// Paleta de cores como a do Word: cores do tema em tons e as cores padrão.
+const TEMA = ["#ffffff", "#000000", "#e7e6e6", "#44546a", "#9a6e1e", "#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#70ad47"];
+const tom = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f))); return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join(""); };
+const PADRAO_CORES = ["#c00000", "#ff0000", "#ffc000", "#ffff00", "#92d050", "#00b050", "#00b0f0", "#0070c0", "#002060", "#7030a0"];
+const REALCES = ["#ffff00", "#00ff00", "#00ffff", "#ff00ff", "#0000ff", "#ff0000", "#000080", "#008080", "#008000", "#800080", "#800000", "#808000", "#808080", "#c0c0c0", "#000000"];
+function Amostra({ cor, escolher, fechar, tam = 14 }) {
+  return <button title={cor} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); escolher(cor); }}
+    style={{ width: tam, height: tam, padding: 0, border: "1px solid #d3d3d3", background: cor, cursor: "pointer" }}
+    onMouseEnter={(e) => { e.currentTarget.style.outline = "1px solid #e8a33d"; }} onMouseLeave={(e) => { e.currentTarget.style.outline = "none"; }} />;
+}
+function paletaCores({ escolher, semCor, rotuloSemCor = "Automático", tema = true }) {
+  return (fechar) => (
+    <div style={{ padding: "4px 8px 6px", fontFamily: FONTE_UI, fontSize: 12.5 }}>
+      {semCor && <button onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); semCor(); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "none", padding: "4px 2px", cursor: "pointer", fontSize: 12.5, fontFamily: FONTE_UI }}>
+        <span style={{ width: 14, height: 14, border: "1px solid #999", background: rotuloSemCor === "Automático" ? "#000" : "#fff" }} />{rotuloSemCor}</button>}
+      {tema && <>
+        <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "4px 0" }}>Cores do Tema</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px" }}>
+          {TEMA.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} />)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px", marginTop: 4 }}>
+          {[0.8, 0.6, 0.4, -0.25, -0.5].flatMap((f) => TEMA.map((c) => <Amostra key={c + f} cor={tom(c, c === "#ffffff" ? -Math.abs(f) / 2 - 0.05 : c === "#000000" ? Math.abs(f) : f)} escolher={escolher} fechar={fechar} />))}
+        </div>
+        <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "8px 0 4px" }}>Cores Padrão</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px" }}>
+          {PADRAO_CORES.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} />)}
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, padding: "4px 2px", cursor: "pointer" }}>
+          <Icone n="corPagina" tam={14} /> Mais Cores…
+          <input type="color" onChange={(e) => { escolher(e.target.value); fechar(); }} style={{ width: 0, height: 0, opacity: 0, border: 0, padding: 0 }} />
+        </label>
+      </>}
+    </div>
+  );
+}
+function paletaRealce({ escolher, semCor }) {
+  return (fechar) => (
+    <div style={{ padding: "6px 8px", fontFamily: FONTE_UI, fontSize: 12.5 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 22px)", gap: 4 }}>
+        {REALCES.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} tam={22} />)}
+      </div>
+      <button onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); semCor(); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "none", padding: "8px 2px 2px", cursor: "pointer", fontSize: 12.5, fontFamily: FONTE_UI }}>
+        <span style={{ width: 14, height: 14, border: "1px solid #999", background: "#fff" }} />Sem Cor</button>
+    </div>
+  );
+}
+
+// Ícone das bordas do parágrafo: grade pontilhada com o(s) lado(s) escolhido(s) em traço cheio.
+function IconeBorda({ tipo }) {
+  const lados = { inferior: ["M2 15H16"], superior: ["M2 3H16"], esquerda: ["M2 3V15"], direita: ["M16 3V15"], caixa: ["M2 3H16V15H2Z"], externas: ["M2 3H16V15H2Z"], todas: ["M2 3H16V15H2Z", "M9 3V15", "M2 9H16"], nenhuma: [] }[tipo] || [];
+  return (
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+      <path d="M2 3H16V15H2Z M9 3V15 M2 9H16" stroke="#9a9a9a" strokeWidth="1" strokeDasharray="1 1.6" />
+      {lados.map((d, i) => <path key={i} d={d} stroke="#3a3a3a" strokeWidth="1.6" />)}
+    </svg>
+  );
+}
+
+const sSepFaixa = { width: 1, alignSelf: "stretch", background: "#ddd5c4", margin: "3px 3px" };
 
 function ContagemPalavras({ editor, paginas, fechar }) {
   const texto = (editor?.innerText || "").replace(/\u200b/g, "");
@@ -308,6 +431,12 @@ const CSS_PAGINA = `
 
 // Formatos de numeração em vários níveis (valem também na impressão).
 const CSS_LISTAS = `
+.ed-texto ul[data-marca="circulo"] > li { list-style-type: circle; }
+.ed-texto ul[data-marca="quadrado"] > li { list-style-type: square; }
+.ed-texto ul[data-marca="losango"] > li { list-style-type: "\\2756  "; }
+.ed-texto ul[data-marca="seta"] > li { list-style-type: "\\27A2  "; }
+.ed-texto ul[data-marca="visto"] > li { list-style-type: "\\2713  "; }
+.ed-texto ul[data-marca="travessao"] > li { list-style-type: "\\2013  "; }
 .ed-texto ol[data-num="juridico"] li::marker, .ed-texto ol[data-num="juridico"] ol li::marker { content: counters(list-item, ".") ". "; }
 .ed-texto ol[data-num="alfa"] > li::marker { content: counter(list-item) ". "; }
 .ed-texto ol[data-num="alfa"] ol > li::marker { content: counter(list-item, lower-alpha) ") "; }
@@ -322,6 +451,10 @@ const CSS_LISTAS = `
 
 // Só na tela (não vai para a impressão): seleção de células e linhas-guia.
 const CSS_TELA = `
+.ed-texto.mostrar-tudo p::after, .ed-texto.mostrar-tudo h1::after, .ed-texto.mostrar-tudo h2::after, .ed-texto.mostrar-tudo h3::after, .ed-texto.mostrar-tudo h4::after, .ed-texto.mostrar-tudo li::after { content: "\\00B6"; color: #7d8fb0; font-weight: normal; font-style: normal; text-decoration: none; margin-left: 1px; }
+.ed-texto.mostrar-tudo br:not(:last-child)::after { content: "\\21B5"; color: #7d8fb0; }
+.ed-texto.mostrar-tudo hr:not(.secao) { border-top: 1px dotted #7d8fb0; }
+
 .ed-texto td[data-sel], .ed-texto th[data-sel] { background-image: linear-gradient(rgba(60,110,200,0.22), rgba(60,110,200,0.22)) !important; }
 .ed-texto td, .ed-texto th { outline: 1px dotted #d6d0c2; outline-offset: -1px; }
 .ed-texto table { margin-bottom: 6pt; }
@@ -366,6 +499,11 @@ export default function EditorTexto() {
   const [pincel, setPincel] = useState(null); // formatação copiada pelo pincel
   const [opcoes, setOpcoes] = useState(opcoesSalvas);
   const [dialogo, setDialogo] = useState(null); // caixa de diálogo aberta: { tipo, inicial }
+  const [corFonte, setCorFonte] = useState("#c00000"); // última cor usada nos botões divididos (como no Word)
+  const [corRealce, setCorRealce] = useState("#ffff00");
+  const [corSombreamento, setCorSombreamento] = useState("#d9d9d9");
+  const [ultimaBorda, setUltimaBorda] = useState("inferior");
+  const [mostrarTudo, setMostrarTudo] = useState(false); // ¶ marcas de parágrafo na tela
   const [modelos, setModelosEstado] = useState(M.lerModelos); // modelos de peças (só neste navegador)
   const [trechos, setTrechosEstado] = useState(M.lerTrechos); // banco de trechos (só neste navegador)
   const selDialogo = useRef(null); // seleção do texto quando a caixa foi aberta
@@ -798,6 +936,44 @@ export default function EditorTexto() {
     salvarHtml();
   }
 
+  // Formatação do trecho no cursor e efeitos de fonte aplicados só no que mudou (como na caixa Fonte).
+  function formatoAtual() {
+    const el = elementoDoCursor(document.getSelection()) || ultimaSelecao.current?.startContainer?.parentElement;
+    return lerFonteDe(el && editor.current.contains(el) ? el : editor.current);
+  }
+  function efeitoFonte(patch) {
+    guardarSelecao();
+    const ini = formatoAtual();
+    aplicarFonte({ ...ini, ...patch }, ini);
+  }
+
+  // Estilo dos marcadores (Biblioteca de Marcadores): "" tira a lista.
+  function estiloMarcador(tipo) {
+    editor.current.focus();
+    const s = document.getSelection();
+    const ul = () => { const n = s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode); const u = n?.closest?.("ul"); return u && editor.current.contains(u) ? u : null; };
+    if (!tipo) { if (ul()) { document.execCommand("insertUnorderedList"); salvarHtml(); } return; }
+    if (!ul()) { document.execCommand("insertUnorderedList"); tirarListasDeParagrafos(); }
+    const u = ul();
+    if (!u) return;
+    if (tipo === "disco") u.removeAttribute("data-marca"); else u.dataset.marca = tipo;
+    salvarHtml();
+  }
+
+  // Classificar: põe os parágrafos selecionados em ordem alfabética (mesmo nível).
+  function classificar(sentido) {
+    editor.current.focus();
+    const lista = blocosSelecionados();
+    const pai = lista[0]?.parentElement;
+    const mesmos = lista.filter((el) => el.parentElement === pai && el.textContent.trim());
+    if (mesmos.length < 2) return setMsg("Selecione os parágrafos (ou itens da lista) que deseja colocar em ordem.");
+    const lugares = mesmos.map((el) => { const c = document.createComment(""); el.before(c); return c; });
+    const ordem = [...mesmos].sort((a, b) => sentido * a.textContent.trim().localeCompare(b.textContent.trim(), "pt-BR", { numeric: true, sensitivity: "base" }));
+    lugares.forEach((c, i) => c.replaceWith(ordem[i]));
+    salvarHtml();
+    setMsg(`${mesmos.length} parágrafos em ordem ${sentido > 0 ? "crescente" : "decrescente"}.`);
+  }
+
   // Bordas e sombreamento dos parágrafos selecionados.
   function bordaParagrafo(tipo) {
     editor.current.focus();
@@ -810,6 +986,8 @@ export default function EditorTexto() {
       el.style.padding = "";
       if (tipo === "inferior") { el.style.borderBottom = linha; el.style.paddingBottom = "2pt"; }
       if (tipo === "superior") { el.style.borderTop = linha; el.style.paddingTop = "2pt"; }
+      if (tipo === "esquerda") { el.style.borderLeft = linha; el.style.paddingLeft = "4pt"; }
+      if (tipo === "direita") { el.style.borderRight = linha; el.style.paddingRight = "4pt"; }
       if (tipo === "caixa") { el.style.border = linha; el.style.padding = "3pt 5pt"; }
     });
     salvarHtml();
@@ -2184,6 +2362,7 @@ export default function EditorTexto() {
       }[e.shiftKey && (k === "." || k === ",") ? (k === "." ? ">" : "<") : k];
       if (acao && !(e.shiftKey && /^[ejrl]$/.test(k))) { e.preventDefault(); return acao(); }
     }
+    if (e.shiftKey && (k === "8" || k === "*")) { e.preventDefault(); return setMostrarTudo((x) => !x); }
     if (k === "s") { e.preventDefault(); salvarDocx(e.shiftKey); }
     if (k === "p") { e.preventDefault(); imprimir(); }
     if (k === "f") { e.preventDefault(); abrirBusca(false); }
@@ -2304,46 +2483,105 @@ export default function EditorTexto() {
                 </select>
                 <Btn icone="@maiorFonte" onClick={() => tamanhoRelativo(1)} title="Aumentar fonte (Ctrl+])" />
                 <Btn icone="@menorFonte" onClick={() => tamanhoRelativo(-1)} title="Diminuir fonte (Ctrl+[)" />
+                <span style={sSepFaixa} />
                 <Menu icone="@caixa" title="Maiúsculas e minúsculas" itens={[["Primeira letra da frase maiúscula", () => trocarCaixa("frase")], ["minúsculas", () => trocarCaixa("min")], ["MAIÚSCULAS", () => trocarCaixa("mai")], ["Colocar Cada Palavra Em Maiúscula", () => trocarCaixa("palavras")]]} />
-                <Btn icone="@limpar" onClick={() => cmd("removeFormat")} title="Limpar formatação" />
+                <span style={sSepFaixa} />
+                <Btn icone="@limpar" onClick={() => cmd("removeFormat")} title="Limpar Toda a Formatação" />
               </div>
               <div style={sLinha}>
-                <Btn icone={<b>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
-                <Btn icone={<i>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
-                <Btn icone={<u>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" />
-                <Btn icone={<s>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
-                <Btn icone={<span>x<sub>2</sub></span>} ativo={estado.subscript} onClick={() => cmd("subscript")} title="Subscrito" />
-                <Btn icone={<span>x<sup>2</sup></span>} ativo={estado.superscript} onClick={() => cmd("superscript")} title="Sobrescrito" />
-                <label style={sCor} title="Cor da fonte">A<input type="color" onChange={(e) => cmd("foreColor", e.target.value)} style={sInputCor} /></label>
-                <label style={sCor} title="Cor do realce do texto">🖍<input type="color" defaultValue="#ffff00" onChange={(e) => cmd("hiliteColor", e.target.value)} style={sInputCor} /></label>
+                <Btn icone={<b style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
+                <Btn icone={<i style={{ fontFamily: "Georgia, serif" }}>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
+                <Dividido icone={<u style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" tituloSeta="Tipo de sublinhado" largMin={190} itens={[
+                  ...[["simples", "solid"], ["duplo", "double"], ["pontilhado", "dotted"], ["tracejado", "dashed"], ["ondulado", "wavy"]].map(([t, css]) => [<span style={{ display: "inline-block", width: 150, height: 12, borderBottom: css === "wavy" || css === "double" ? 0 : `2px ${css} #333`, textDecoration: css === "wavy" || css === "double" ? `underline ${css} #333` : "none", textDecorationThickness: 1.5, color: "transparent" }}>{css === "wavy" || css === "double" ? " ".repeat(40) : ""}</span>, () => efeitoFonte({ sublinhado: t })]),
+                  null, ["Mais Sublinhados…", abrirFonte],
+                ]} />
+                <Btn icone={<s style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 13 }}>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
+                <Btn icone={<span style={{ fontSize: 13 }}>x<sub style={{ fontSize: 9, color: GOLD }}>2</sub></span>} ativo={estado.subscript} onClick={() => cmd("subscript")} title="Subscrito" />
+                <Btn icone={<span style={{ fontSize: 13 }}>x<sup style={{ fontSize: 9, color: GOLD }}>2</sup></span>} ativo={estado.superscript} onClick={() => cmd("superscript")} title="Sobrescrito" />
+                <span style={sSepFaixa} />
+                <Menu icone="@efeitosTexto" title="Efeitos de Texto e Tipografia" largMin={230} itens={[
+                  { titulo: "Efeitos de Texto" },
+                  [<span style={{ fontVariant: "small-caps" }}>Versalete</span>, () => efeitoFonte({ versalete: !formatoAtual().versalete })],
+                  [<span>TODAS EM MAIÚSCULAS</span>, () => efeitoFonte({ maiusculas: !formatoAtual().maiusculas })],
+                  [<span style={{ textDecoration: "line-through double" }}>Tachado duplo</span>, () => efeitoFonte({ tachadoDuplo: !formatoAtual().tachadoDuplo, tachado: false })],
+                  { titulo: "Espaçamento entre Caracteres" },
+                  [<span style={{ letterSpacing: 2 }}>Expandido (1 pt)</span>, () => efeitoFonte({ espacamento: 1 })],
+                  [<span style={{ letterSpacing: -0.5 }}>Condensado (0,5 pt)</span>, () => efeitoFonte({ espacamento: -0.5 })],
+                  ["Normal", () => efeitoFonte({ espacamento: 0 })],
+                  null, ["Mais Efeitos…", abrirFonte],
+                ]} />
+                <Dividido icone={<ComCor cor={corRealce}><Icone n="realce" tam={16} /></ComCor>} onClick={() => cmd("hiliteColor", corRealce)} title="Cor de Realce do Texto" itens={paletaRealce({ escolher: (c) => { setCorRealce(c); cmd("hiliteColor", c); }, semCor: () => cmd("hiliteColor", "transparent") })} largMin={0} />
+                <Dividido icone={<ComCor cor={corFonte}><span style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 15, fontWeight: 600, lineHeight: "14px", color: "#2a2a2a" }}>A</span></ComCor>} onClick={() => cmd("foreColor", corFonte)} title="Cor da Fonte" itens={paletaCores({ escolher: (c) => { setCorFonte(c); cmd("foreColor", c); }, semCor: () => cmd("foreColor", "#000000") })} largMin={0} />
               </div>
             </div>
           </Grupo>
           <Grupo titulo="Parágrafo" abrir={abrirParagrafo} dica="Parágrafo: recuos, espaçamento e quebras de página">
             <div style={sColuna}>
               <div style={sLinha}>
-                <Btn icone="@marcadores" ativo={estado.insertUnorderedList} onClick={() => cmd("insertUnorderedList")} title="Marcadores" />
-                <Btn icone="@numeracao" ativo={estado.insertOrderedList} onClick={() => cmd("insertOrderedList")} title="Numeração" />
-                <Menu title="Formato da numeração (Tab / Shift+Tab mudam o nível)" itens={[
-                  ["1.  2.  3.", () => formatoNumeracao("decimal")],
+                <Dividido icone="@marcadores" ativo={estado.insertUnorderedList} onClick={() => cmd("insertUnorderedList")} title="Marcadores" tituloSeta="Biblioteca de Marcadores" largMin={0} itens={(fechar) => (
+                  <div style={{ padding: "4px 8px 8px", fontFamily: FONTE_UI, fontSize: 12 }}>
+                    <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "2px 0 6px" }}>Biblioteca de Marcadores</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 44px)", gap: 4 }}>
+                      {[["", "Nenhum"], ["disco", "●"], ["circulo", "○"], ["quadrado", "■"], ["losango", "❖"], ["seta", "➢"], ["visto", "✓"], ["travessao", "–"]].map(([k, c]) => (
+                        <button key={k || "nenhum"} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); estiloMarcador(k); }} title={k ? c : "Nenhum"}
+                          style={{ height: 44, border: "1px solid #ddd", background: "#fff", cursor: "pointer", fontSize: k ? 16 : 11, fontFamily: FONTE_UI }}>{c}</button>
+                      ))}
+                    </div>
+                  </div>
+                )} />
+                <Dividido icone="@numeracao" ativo={estado.insertOrderedList} onClick={() => cmd("insertOrderedList")} title="Numeração" tituloSeta="Biblioteca de Numeração" largMin={0} itens={(fechar) => (
+                  <div style={{ padding: "4px 8px 8px", fontFamily: FONTE_UI, fontSize: 12 }}>
+                    <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "2px 0 6px" }}>Biblioteca de Numeração</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 70px)", gap: 4 }}>
+                      {[["decimal", ["1.", "2.", "3."]], ["letras", ["a)", "b)", "c)"]], ["romano", ["I.", "II.", "III."]]].map(([k, ns]) => (
+                        <button key={k} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); formatoNumeracao(k); }}
+                          style={{ height: 70, border: "1px solid #ddd", background: "#fff", cursor: "pointer", padding: "6px 8px", textAlign: "left", fontFamily: FONTE_UI }}>
+                          {ns.map((n) => <div key={n} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, height: 18 }}>{n}<span style={{ flex: 1, height: 1, background: "#bbb" }} /></div>)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )} />
+                <Menu icone="@multinivel" title="Lista de Vários Níveis (Tab / Shift+Tab mudam o nível)" itens={[
+                  { titulo: "Biblioteca de Listas" },
                   ["1.  1.1.  1.1.1.  (cláusulas)", () => formatoNumeracao("juridico")],
                   ["1.  a)  i)", () => formatoNumeracao("alfa")],
                   ["I.  A.  1.", () => formatoNumeracao("romano")],
-                  ["a)  b)  c)", () => formatoNumeracao("letras")],
                 ]} />
-                <Btn icone="@menosRecuo" onClick={() => cmd("outdent")} title="Diminuir recuo" />
-                <Btn icone="@maisRecuo" onClick={() => cmd("indent")} title="Aumentar recuo" />
-                <Menu icone="@primeiraLinha" title="Recuo da primeira linha" itens={[["Nenhum", () => estiloParagrafo("textIndent", "0cm")], ["1,25 cm", () => estiloParagrafo("textIndent", "1.25cm")], ["2,5 cm", () => estiloParagrafo("textIndent", "2.5cm")], ["4 cm", () => estiloParagrafo("textIndent", "4cm")]]} />
+                <span style={sSepFaixa} />
+                <Btn icone="@menosRecuo" onClick={() => cmd("outdent")} title="Diminuir Recuo" />
+                <Btn icone="@maisRecuo" onClick={() => cmd("indent")} title="Aumentar Recuo" />
+                <span style={sSepFaixa} />
+                <Menu icone="@classificar" title="Classificar os parágrafos selecionados" largMin={200} itens={[["Crescente (A a Z)", () => classificar(1)], ["Decrescente (Z a A)", () => classificar(-1)]]} />
+                <span style={sSepFaixa} />
+                <Btn icone="@mostrarTudo" ativo={mostrarTudo} onClick={() => setMostrarTudo((x) => !x)} title="Mostrar Tudo: mostra as marcas de parágrafo (Ctrl+Shift+8)" />
               </div>
               <div style={sLinha}>
-                <Btn icone="@esquerda" onClick={() => cmd("justifyLeft")} title="Alinhar à esquerda (Ctrl+L)" />
-                <Btn icone="@centro" onClick={() => cmd("justifyCenter")} title="Centralizar (Ctrl+E)" />
-                <Btn icone="@direita" onClick={() => cmd("justifyRight")} title="Alinhar à direita (Ctrl+R)" />
-                <Btn icone="@justificar" onClick={() => cmd("justifyFull")} title="Justificar (Ctrl+J)" />
-                <Menu icone="@entrelinhas" title="Espaçamento entre linhas" itens={[["Simples (1,0)", () => estiloParagrafo("lineHeight", "1")], ["1,15", () => estiloParagrafo("lineHeight", "1.15")], ["1,5 linha", () => estiloParagrafo("lineHeight", "1.5")], ["Duplo (2,0)", () => estiloParagrafo("lineHeight", "2")]]} />
-                <Menu icone="@bordas" title="Bordas do parágrafo" itens={[["Borda inferior", () => bordaParagrafo("inferior")], ["Borda superior", () => bordaParagrafo("superior")], ["Caixa (todas as bordas)", () => bordaParagrafo("caixa")], ["Sem borda", () => bordaParagrafo("nenhuma")], ["Sem sombreamento", () => sombreamentoParagrafo("")]]} />
-                <label style={sCor} title="Sombreamento do parágrafo">▤<input type="color" defaultValue="#eeeeee" onChange={(e) => sombreamentoParagrafo(e.target.value)} style={sInputCor} /></label>
-                <Menu icone="@espacamento" title="Espaço depois do parágrafo" itens={["0pt", "6pt", "12pt", "18pt"].map((v) => [v.replace("pt", " pt"), () => estiloParagrafo("marginBottom", v)])} />
+                <Btn icone="@esquerda" ativo={estado.alinhamento === "left"} onClick={() => cmd("justifyLeft")} title="Alinhar à Esquerda (Ctrl+L)" />
+                <Btn icone="@centro" ativo={estado.alinhamento === "center"} onClick={() => cmd("justifyCenter")} title="Centralizar (Ctrl+E)" />
+                <Btn icone="@direita" ativo={estado.alinhamento === "right"} onClick={() => cmd("justifyRight")} title="Alinhar à Direita (Ctrl+R)" />
+                <Btn icone="@justificar" ativo={estado.alinhamento === "justify"} onClick={() => cmd("justifyFull")} title="Justificar (Ctrl+J)" />
+                <span style={sSepFaixa} />
+                <Menu icone="@entrelinhas" title="Espaçamento de Linha e Parágrafo" largMin={260} itens={() => {
+                  const b = blocosSelecionados()[0];
+                  const cs = b ? getComputedStyle(b) : null;
+                  const temAntes = cs && parseFloat(cs.marginTop) > 0.5, temDepois = cs && parseFloat(cs.marginBottom) > 0.5;
+                  return [
+                    ...["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"].map((v) => [v.replace(".", ","), () => estiloParagrafo("lineHeight", String(parseFloat(v)))]),
+                    null,
+                    ["Opções de Espaçamento de Linha…", abrirParagrafo],
+                    null,
+                    [temAntes ? "Remover Espaço Antes do Parágrafo" : "Adicionar Espaço Antes do Parágrafo", () => estiloParagrafo("marginTop", temAntes ? "0pt" : "12pt")],
+                    [temDepois ? "Remover Espaço Depois do Parágrafo" : "Adicionar Espaço Depois do Parágrafo", () => estiloParagrafo("marginBottom", temDepois ? "0pt" : "8pt")],
+                  ];
+                }} />
+                <span style={sSepFaixa} />
+                <Dividido icone={<ComCor cor={corSombreamento}><Icone n="sombreamento" tam={16} /></ComCor>} onClick={() => sombreamentoParagrafo(corSombreamento)} title="Sombreamento" itens={paletaCores({ escolher: (c) => { setCorSombreamento(c); sombreamentoParagrafo(c); }, semCor: () => sombreamentoParagrafo(""), rotuloSemCor: "Sem Cor" })} largMin={0} />
+                <Dividido icone={<IconeBorda tipo={ultimaBorda} />} onClick={() => bordaParagrafo(ultimaBorda)} title="Bordas" largMin={210} itens={[
+                  ...[["inferior", "Borda Inferior"], ["superior", "Borda Superior"], ["esquerda", "Borda Esquerda"], ["direita", "Borda Direita"], null, ["nenhuma", "Sem Borda"], ["caixa", "Bordas Externas"]].map((x) => x && [<span style={{ display: "flex", alignItems: "center", gap: 8 }}><IconeBorda tipo={x[0]} />{x[1]}</span>, () => { if (x[0] !== "nenhuma") setUltimaBorda(x[0]); bordaParagrafo(x[0]); }]),
+                  null,
+                  [<span style={{ display: "flex", alignItems: "center", gap: 8 }}><svg width="17" height="17" viewBox="0 0 18 18"><path d="M2 9H16" stroke="#3a3a3a" strokeWidth="2" /></svg>Linha Horizontal</span>, () => cmd("insertHTML", '<p style="border-bottom: 1px solid #000; padding-bottom: 2pt; line-height: 0.6;"><br></p><p><br></p>')],
+                ]} />
               </div>
             </div>
           </Grupo>
@@ -2668,7 +2906,7 @@ export default function EditorTexto() {
             {faixas.map((f, i) => (
               <div key={i} title="Seção em paisagem" style={{ position: "absolute", left: `calc(100% + ${m.dir}cm)`, width: `${deltaSec}cm`, top: f.topo, height: Math.max(0, f.fim - f.topo), background: "#fff", boxShadow: "6px 2px 10px rgba(0,0,0,0.15)", pointerEvents: "none" }} />
             ))}
-            <div ref={editor} className={"ed-texto" + (mostrarMarcas ? "" : " sem-marcas") + (pincel ? " com-pincel" : "") + (atual.hifenizar ? " hifenizar" : "")} contentEditable suppressContentEditableWarning spellCheck={opcoes.ortografia !== false} lang="pt-BR"
+            <div ref={editor} className={"ed-texto" + (mostrarTudo ? " mostrar-tudo" : "") + (mostrarMarcas ? "" : " sem-marcas") + (pincel ? " com-pincel" : "") + (atual.hifenizar ? " hifenizar" : "")} contentEditable suppressContentEditableWarning spellCheck={opcoes.ortografia !== false} lang="pt-BR"
               onInput={salvarHtml} onClick={cliqueEditor} onMouseUp={soltarPincel} onMouseDown={mouseDownEditor} onMouseMove={mouseMoveEditor} onContextMenu={menuContexto}
               style={{ minHeight: alturaUtil, position: "relative" }} />
             {ordemNotas.length > 0 && (

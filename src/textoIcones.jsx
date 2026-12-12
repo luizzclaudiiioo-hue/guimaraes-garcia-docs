@@ -7,6 +7,11 @@ const linhas = (ys, x1 = 3, x2 = 17, cor = T) => ys.map((y, i) => <path key={i} 
 const folha = (extra) => (<><path d="M5 2.5h7l3.5 3.5v11.5h-10.5z" fill="#fff" stroke={T} /><path d="M12 2.5V6h3.5" stroke={T} />{extra}</>);
 
 const DESENHOS = {
+  efeitosTexto: (<><text x="10" y="15.5" fontSize="15" textAnchor="middle" fontFamily="Georgia" fontWeight="700" fill="#fff" stroke={C} strokeWidth="1.1" paintOrder="stroke">A</text></>),
+  realce: (<><text x="1" y="13" fontSize="8.5" fontFamily="Segoe UI, Arial" fill={T}>ab</text><path d="M11 13.5l1-3.5 5-5 2 2-5 5z" fill="#fff" stroke={T} strokeLinejoin="round" /><path d="M11 13.5l1.2-.3" stroke={T} /></>),
+  sombreamento: (<><path d="M4 9l5-5 6 6-5 5z" fill="#fff" stroke={T} strokeLinejoin="round" /><path d="M5 4.5l3 3" stroke={T} /><path d="M17 12c0 1.2-.7 2-1.5 2s-1.5-.8-1.5-2 1.5-3 1.5-3 1.5 1.8 1.5 3z" fill={C} /></>),
+  classificar: (<><text x="1.5" y="8" fontSize="7" fontFamily="Arial" fontWeight="700" fill={T}>A</text><text x="1.5" y="17" fontSize="7" fontFamily="Arial" fontWeight="700" fill={T}>Z</text><path d="M14 3v13M11 13l3 3 3-3" fill="none" stroke={C} strokeWidth="1.5" strokeLinejoin="round" /></>),
+  mostrarTudo: (<text x="10" y="16" fontSize="16" textAnchor="middle" fontFamily="Georgia" fill={T}>¶</text>),
   modelo: (<><path d="M4 2.5h7l3.5 3.5v11.5H4z" fill="#fff" stroke={T} /><path d="M11 2.5V6h3.5" stroke={T} /><rect x="6" y="8" width="6.5" height="2.2" rx=".5" fill="#f6e7c4" stroke={C} strokeWidth=".8" /><rect x="6" y="12" width="4.5" height="2.2" rx=".5" fill="#f6e7c4" stroke={C} strokeWidth=".8" /></>),
   salvarModelo: (<><path d="M3.5 2.5h7l3 3v8h-10z" fill="#fff" stroke={T} /><rect x="5.5" y="7.5" width="5" height="2" rx=".4" fill="#f6e7c4" stroke={C} strokeWidth=".8" /><rect x="10" y="10.5" width="8" height="7" rx="1" fill="#fff" stroke={T} /><rect x="12" y="14" width="4" height="3.5" fill={C} /></>),
   campo: (<><rect x="2" y="6" width="16" height="8" rx="1.5" fill="#f6e7c4" stroke={C} /><text x="10" y="12.6" fontSize="7" textAnchor="middle" fill={T} fontFamily="Georgia">«a»</text></>),
