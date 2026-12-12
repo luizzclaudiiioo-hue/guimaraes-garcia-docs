@@ -134,10 +134,6 @@ const CSS_LAYOUT = `
   body { margin: 0; background: #d4dbd4; }
   .lay { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; font-family: Georgia, serif; color: #2a2a2a; background: #d4dbd4; }
   .lay-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
-  .lay-marca { text-align: center; padding: 2px 0 14px; margin: 0 0 12px; border-bottom: 1px solid rgba(154,110,30,0.35); }
-  .lay-marca svg { display: block; margin: 0 auto; }
-  .lay-marca-nome { font-family: Georgia, "DejaVu Serif", serif; color: #5c3d0e; font-size: 15.5px; line-height: 1.2; white-space: nowrap; margin-top: 6px; }
-  .lay-marca-sub { font-family: sans-serif; color: #2b4a1c; font-size: 9px; font-weight: 600; letter-spacing: 0.26em; margin-top: 7px; }
   .lay-item { display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 9px 12px; margin-bottom: 3px; border: none; border-radius: 20px; background: transparent; color: #9a6e1e; font-size: 14px; font-family: sans-serif; cursor: pointer; text-align: left; }
   .lay-item:hover { background: rgba(154,110,30,0.10); }
   .lay-item.on { background: #9a6e1e; color: #fff; }
@@ -145,7 +141,9 @@ const CSS_LAYOUT = `
   .lay-badge { background: #8a3a1a; color: #fff; border-radius: 9px; font-size: 11px; padding: 1px 7px; }
   .lay-item.on .lay-badge { background: #fff; color: #9a6e1e; }
   .lay-main { padding: 24px 28px; min-width: 0; }
-  .lay-topo { display: none; }
+  /* Faixa do logotipo: ocupa toda a largura da página, acima do menu e do conteúdo. */
+  .lay-faixa { background: #eceee9; border-bottom: 2px solid #9a6e1e; padding: 14px 28px; }
+  .lay-faixa img { display: block; height: 64px; width: auto; max-width: 100%; object-fit: contain; }
   .lay-titulo { font-family: Georgia, serif; font-weight: normal; color: #5a4410; font-size: 22px; margin: 0 0 14px; }
   .lay-barra { display: none; }
   .ini-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; align-items: start; }
@@ -154,20 +152,18 @@ const CSS_LAYOUT = `
   @media (min-width: 761px) {
     .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); }
     .lay-compacto .lay-side { padding: 12px 6px; }
-    .lay-compacto .lay-marca-nome, .lay-compacto .lay-marca-sub, .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
+    .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
     .lay-compacto .lay-sec { font-size: 0; padding: 0; margin: 8px 6px; border-top: 1px solid rgba(154,110,30,0.25); }
     .lay-compacto .lay-item { justify-content: center; padding: 8px 0; font-size: 18px; position: relative; }
     .lay-compacto .lay-badge { position: absolute; top: 0; right: 0; font-size: 9px; padding: 0 4px; }
-    .lay-compacto .lay-marca { padding-bottom: 8px; }
-    .lay-compacto .lay-marca svg { width: 24px; height: 28px; }
     .lay-compacto .lay-main { padding: 12px 14px; }
   }
   @media (max-width: 760px) {
     .lay { grid-template-columns: 1fr; }
     .lay-side { display: none; }
     .lay-main { padding: 0 12px 84px; }
-    .lay-topo { display: block; margin: 0 -12px 14px; padding: 10px 12px; background: #eceee9; border-bottom: 1px solid rgba(154,110,30,0.2); }
-    .lay-topo img { display: block; max-width: 300px; width: 90%; margin: 0 auto; }
+    .lay-faixa { padding: 10px 12px; margin-bottom: 14px; }
+    .lay-faixa img { height: auto; width: 100%; }
     .lay-barra { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #eceee9; border-top: 1px solid rgba(154,110,30,0.3); padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); }
     .lay-barra button { flex: 1; background: none; border: none; color: #9a6e1e; font-size: 11px; font-family: sans-serif; padding: 2px 0; position: relative; cursor: pointer; }
     .lay-barra button span.ic { display: block; font-size: 19px; line-height: 1.3; }
@@ -178,21 +174,6 @@ const CSS_LAYOUT = `
 `;
 
 // Menu lateral (computador) e barra de botões embaixo (celular).
-// Logotipo do menu lateral: símbolo desenhado (fica nítido em qualquer tela) e o nome em texto,
-// quebrado em linhas para caber na largura do menu.
-function Marca() {
-  return (
-    <div className="lay-marca" role="img" aria-label="Luiz Claudio Guimarães Rehem de Matos · Advocacia Estratégica">
-      <svg width="40" height="46" viewBox="0 0 30 34" aria-hidden="true">
-        <rect x="5" y="1" width="4" height="32" rx="2" fill="#2b4a1c" /><rect x="18" y="1" width="4" height="32" rx="2" fill="#2b4a1c" />
-        <rect x="0" y="9" width="17" height="3" rx="1.5" fill="#9a6d1e" /><rect x="13" y="22" width="17" height="3" rx="1.5" fill="#9a6d1e" />
-      </svg>
-      <div className="lay-marca-nome">Luiz Claudio Guimarães<br />Rehem de Matos</div>
-      <div className="lay-marca-sub">ADVOCACIA ESTRATÉGICA</div>
-    </div>
-  );
-}
-
 function Navegacao({ aba, irPara }) {
   const { comPrazo, lista, lidas } = useDados();
   const [mais, setMais] = useState(false);
@@ -204,7 +185,6 @@ function Navegacao({ aba, irPara }) {
   return (
     <>
       <aside className="lay-side">
-        <Marca />
         {MENU.map((m, i) => m.sec
           ? <div key={i} className="lay-sec">{m.sec}</div>
           : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)} title={m.nome}>
@@ -466,10 +446,10 @@ export default function App() {
   return (
     <DadosProvider>
     <style>{CSS_LAYOUT}</style>
+    <header className="lay-faixa"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos · Advocacia Estratégica" /></header>
     <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
       <main className="lay-main">
-      <div className="lay-topo"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" /></div>
       <div style={{ maxWidth: aba === "texto" ? 1480 : aba === "inicio" ? 1240 : 760, margin: "0 auto" }}>
 
         {TITULOS[aba] && <h1 className="lay-titulo">{TITULOS[aba]}</h1>}
