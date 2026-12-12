@@ -8,7 +8,7 @@ import { CM, PAGINA_PADRAO, dimensoes, docxParaHtml, htmlParaDocx } from "./docx
 import * as T from "./textoTabelas.js";
 import { ESTILOS_PADRAO, cssEstilos, estilosDe } from "./textoEstilos.js";
 import * as R from "./textoRevisao.js";
-import { paginar } from "./textoPaginas.js";
+import { paginar, paginarColunas, suportaColunasNaTela } from "./textoPaginas.js";
 import { Icone } from "./textoIcones.jsx";
 import { FONTES, Numero, DialogoParagrafo, DialogoFonte, DialogoPagina, DialogoMarcaDagua, DialogoBordasPagina, DialogoColunas, DialogoNumerosLinha, DialogoOpcoes } from "./textoDialogos.jsx";
 import { cssSubstitutasTela, fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
@@ -492,7 +492,9 @@ export default function EditorTexto() {
   const estiloPagRef = useRef(null); // CSS que separa as páginas na tela (ver textoPaginas.js)
   const calcoRef = useRef(null); // completa a última folha até o fim
   const separarPaginas = paginasSeparadas && !celular;
-  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0, separar: separarPaginas, G: (m.sup + m.inf) * CM + INTERVALO_PAGINAS, numLinhas: !!atual.numLinhas };
+  // Colunas na tela: no Layout de Impressão, nos navegadores que sabem montar colunas por página.
+  const colunasNaTela = separarPaginas && pagina.colunas?.n > 1 && suportaColunasNaTela();
+  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0, separar: separarPaginas, G: (m.sup + m.inf) * CM + INTERVALO_PAGINAS, numLinhas: !!atual.numLinhas, colunas: colunasNaTela ? pagina.colunas : null };
 
   // Marca os parágrafos das seções na outra orientação (só para a tela; o .docx e o PDF
   // recalculam a partir das quebras de seção).
@@ -571,7 +573,9 @@ export default function EditorTexto() {
       const calco = calcoRef.current;
       const rolagem = window.scrollY;
       if (calco) calco.style.height = `${pagRef.current?.offsetHeight || 0}px`;
-      const res = paginar(ed, { H: sec.H, Houtra: sec.Houtra, base: sec.base, G: separar ? sec.G : 0, z: zoomRef.current || 1, separar, estilo: estiloPagRef.current });
+      const res = separar && sec.colunas
+        ? paginarColunas(ed, { H: sec.H, G: sec.G, z: zoomRef.current || 1, n: sec.colunas.n, espacoCm: sec.colunas.espaco ?? 1.25, linha: !!sec.colunas.linha, CM, estilo: estiloPagRef.current })
+        : paginar(ed, { H: sec.H, Houtra: sec.Houtra, base: sec.base, G: separar ? sec.G : 0, z: zoomRef.current || 1, separar, estilo: estiloPagRef.current });
       if (calco) calco.style.height = separar ? `${Math.max(0, res.altura - calco.offsetTop)}px` : "0px";
       if (window.scrollY !== rolagem) window.scrollTo(window.scrollX, rolagem);
       const novasFaixas = sec.larga ? res.paginas.filter((p) => p.orient !== sec.base && p.orient === "paisagem").map((p) => ({ topo: p.topo, fim: p.topo + p.H })) : [];
@@ -587,7 +591,7 @@ export default function EditorTexto() {
   }
   const alturaUtilRef = useRef(alturaUtil);
   alturaUtilRef.current = alturaUtil;
-  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir, m.sup, m.inf, separarPaginas, cssDoc, mostrarMarcas, zoom, !!atual.numLinhas, !!atual.hifenizar]);
+  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir, m.sup, m.inf, separarPaginas, cssDoc, mostrarMarcas, zoom, !!atual.numLinhas, !!atual.hifenizar, colunasNaTela, pagina.colunas?.n, pagina.colunas?.espaco, !!pagina.colunas?.linha]);
   // Fontes que terminam de carregar mudam a altura das linhas.
   useEffect(() => { document.fonts?.ready.then(() => medirPaginas()); }, []);
 
@@ -1609,6 +1613,12 @@ export default function EditorTexto() {
   // notas no pé da própria página e sumário com os números de página exatos.
   // Página de impressão (HTML completo, sem scripts) usada pela janela de impressão e pelo
   // PDF gerado no servidor. `fontes` é o CSS das fontes (com endereços ou já embutidas).
+  // Roda na página montada pelo paged.js (impressão, PDF e visualização): números de linha.
+  function scriptDepoisDePaginar() {
+    const op = atual.numLinhas ? { cada: atual.numLinhas.cada || 1, reinicia: atual.numLinhas.reinicia || "pagina", colunas: pagina.colunas?.n > 1 ? pagina.colunas.n : 1 } : null;
+    return `<script>window.__depoisDePaginar = function () { (${numerarLinhasPaginadas.toString()})(document, ${JSON.stringify(op)}); };<\/script>`;
+  }
+
   // Design e Layout na impressão/PDF: cor da página, marca d'água, bordas, colunas e hifenização.
   function cssDesignImpressao() {
     let css = "html { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .pagedjs_sheet { position: relative; z-index: 0; }";
@@ -1724,7 +1734,7 @@ export default function EditorTexto() {
           .ed-texto span.coment { background: #fff1c2; } .com-ref { font-size: 7pt; color: #9a6e1e; vertical-align: super; line-height: 0; }
           .lista-com { margin-top: 18pt; border-top: 0.75pt solid #999; padding-top: 4pt; font: 9pt/1.3 ${fonteN}; }
           .lista-com p { margin: 0 0 4pt; text-indent: 0; text-align: left; } .lista-com .lista-com-titulo { font-weight: bold; }` : ""}
-      </style></head><body>
+      </style>${scriptDepoisDePaginar()}</head><body>
       ${comSecoes ? "" : areas}
       <div class="ed-texto">${corpo.innerHTML}</div>
       </body></html>`;
@@ -1762,6 +1772,7 @@ export default function EditorTexto() {
       try {
         await w.document.fonts.ready;
         const fluxo = await w.PagedPolyfill.preview();
+        w.__depoisDePaginar?.();
         w.prontoParaImprimir(fluxo.total);
       } catch (err) {
         w.document.body.insertAdjacentHTML("afterbegin", `<p style="color:#fff;font:14px sans-serif;padding:16px">Não foi possível montar as páginas (${esc(err.message)}).</p>`);
@@ -1785,7 +1796,7 @@ export default function EditorTexto() {
       const extras = await fontesSubstitutas(montada.html);
       const html = montada.html.replace("/*FONTES*/", () => fontes + extras);
       const scripts = `<script>window.PagedConfig = { auto: false };</script><script>${polyfill.replace(/<\/script/gi, "<\\/script")}</script>
-        <script>(async () => { try { await document.fonts.ready; const f = await PagedPolyfill.preview();
+        <script>(async () => { try { await document.fonts.ready; const f = await PagedPolyfill.preview(); if (window.__depoisDePaginar) window.__depoisDePaginar();
           document.head.insertAdjacentHTML("beforeend", ${JSON.stringify(cssOutra)}); window.__paginas = f.total; window.__pdfPronto = true;
         } catch (e) { window.__pdfErro = String((e && e.message) || e); } })();</script>`;
       // Função no replace: o texto do paged.js tem "$&" e afins, que o replace interpretaria.
@@ -2588,7 +2599,9 @@ export default function EditorTexto() {
         <span>Página {Math.min(pagAtual, totalPag)} de {totalPag}</span>
         <button onClick={() => setContagem(true)} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", fontSize: 12, padding: 0 }} title="Contar palavras">{palavras} palavra{palavras === 1 ? "" : "s"}</button>
         <span>Português (Brasil)</span>
-        {pagina.colunas?.n > 1 && <span title="Na tela o texto fica numa coluna só; no PDF e no Word sai em colunas">▥ {pagina.colunas.n} colunas (no PDF e no Word)</span>}
+        {pagina.colunas?.n > 1 && (colunasNaTela
+          ? <span>▥ {pagina.colunas.n} colunas</span>
+          : <span title={separarPaginas ? "Este navegador ainda não monta colunas por página na tela; no Chrome e no Edge atualizados elas aparecem" : "No modo Rascunho o texto fica numa coluna só, como no Word"}>▥ {pagina.colunas.n} colunas ({separarPaginas ? "na tela só no Chrome/Edge; saem no PDF e no Word" : "veja em Layout de Impressão"})</span>)}
         {atual.hifenizar && <span>Hifenização automática</span>}
         {atual.controlar && <span style={{ color: "#ffd38a" }}>✎ Controlando alterações</span>}
         <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
@@ -2631,6 +2644,48 @@ function Intervalo({ topo, m, extraDir, fonte, rodape, cabecalho, numero, alinha
   );
 }
 
+// Números de linha nas páginas montadas pelo paged.js (impressão, PDF e visualização).
+// Fica fora do componente porque é enviada como texto para a página do PDF: não pode usar
+// nada de fora dela.
+function numerarLinhasPaginadas(doc, op) {
+  if (!op) return;
+  const BLOCOS = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|UL|OL|TABLE)$/;
+  let n = 0;
+  doc.querySelectorAll(".pagedjs_page").forEach((pg) => {
+    if (op.reinicia !== "continua") n = 0;
+    const area = pg.querySelector(".pagedjs_page_content");
+    const folha = pg.querySelector(".pagedjs_sheet") || pg;
+    if (!area) return;
+    const base = folha.getBoundingClientRect();
+    const ra = area.getBoundingClientRect();
+    const largCol = ra.width / (op.colunas || 1);
+    const linhas = [];
+    area.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote,div").forEach((b) => {
+      if (b.closest("table,.sumario,.nota-pdf,.lista-com,.cab,.rod,.cab1,.rod1") || [...b.children].some((c) => BLOCOS.test(c.tagName))) return;
+      const r = doc.createRange();
+      r.selectNodeContents(b);
+      let rects = [...r.getClientRects()].filter((x) => x.height > 0 && x.width > 0);
+      if (!rects.length) { const q = b.getBoundingClientRect(); if (q.height > 0) rects = [q]; }
+      rects.forEach((x) => linhas.push({ col: Math.max(0, Math.min((op.colunas || 1) - 1, Math.floor((x.left + 1 - ra.left) / largCol))), t: x.top, b: x.bottom }));
+    });
+    linhas.sort((a, b) => a.col - b.col || a.t - b.t);
+    const juntas = [];
+    for (const l of linhas) {
+      const u = juntas[juntas.length - 1];
+      if (u && u.col === l.col && l.t < u.b - 2) u.b = Math.max(u.b, l.b);
+      else juntas.push({ ...l });
+    }
+    for (const l of juntas) {
+      n++;
+      if (n % (op.cada || 1)) continue;
+      const d = doc.createElement("div");
+      d.textContent = n;
+      d.style.cssText = `position:absolute;left:${ra.left - base.left + l.col * largCol - 40}px;width:30px;text-align:right;top:${l.t - base.top}px;height:${l.b - l.t}px;line-height:${l.b - l.t}px;font:8pt Arial,sans-serif;color:#555;z-index:2`;
+      folha.appendChild(d);
+    }
+  });
+}
+
 // Marca d'água e bordas de cada página (atrás do texto).
 function FundoPaginas({ paginas, m, altCm, altOutraCm, base, marca, borda, largCm, largOutraCm }) {
   if (!marca && !borda) return null;
@@ -2664,12 +2719,12 @@ function NumerosLinha({ linhas, paginas, opcoes }) {
   const cada = Math.max(1, opcoes.cada || 1);
   let n = 0, pag = -1;
   return linhas.map((l, i) => {
-    const p = paginas.reduce((a, x, j) => (x.topo <= l.y + 1 ? j : a), 0);
+    const p = l.pag ?? paginas.reduce((a, x, j) => (x.topo <= l.y + 1 ? j : a), 0);
     if (opcoes.reinicia === "pagina" && p !== pag) n = 0;
     pag = p;
     n++;
     if (n % cada) return null;
-    return <div key={i} aria-hidden="true" style={{ position: "absolute", left: "-1.1cm", width: "0.8cm", textAlign: "right", top: l.y, height: l.h, lineHeight: `${l.h}px`, fontSize: "8pt", color: "#888", fontFamily: "Arial, sans-serif", pointerEvents: "none", userSelect: "none" }}>{n}</div>;
+    return <div key={i} aria-hidden="true" style={{ position: "absolute", left: `calc(-1.1cm + ${l.x || 0}px)`, width: "0.8cm", textAlign: "right", top: l.y, height: l.h, lineHeight: `${l.h}px`, fontSize: "8pt", color: "#888", fontFamily: "Arial, sans-serif", pointerEvents: "none", userSelect: "none" }}>{n}</div>;
   });
 }
 

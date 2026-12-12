@@ -190,3 +190,46 @@ function rectDe(el, topoEd, z) {
   const q = el.getBoundingClientRect();
   return { t: (q.top - topoEd) / z, b: (q.bottom - topoEd) / z };
 }
+
+// O navegador sabe dividir em colunas e pular para a "linha" de baixo quando a coluna enche
+// (column-height + column-wrap, Chrome e Edge recentes)? Com isso cada linha de colunas vira
+// uma página na tela.
+export const suportaColunasNaTela = () => typeof CSS !== "undefined" && CSS.supports?.("column-wrap", "wrap") && CSS.supports("column-height", "1px");
+
+/**
+ * Páginas com colunas (Layout › Colunas) no modo Layout de Impressão. O próprio navegador
+ * distribui o texto: coluna 1, coluna 2… e, quando a página enche, desce para a próxima.
+ * opcoes: { H, G, z, n, espacoCm, linha, CM, estilo }
+ * Devolve o mesmo formato de paginar().
+ */
+export function paginarColunas(ed, { H, G, z = 1, n, espacoCm = 1.25, linha = false, CM, estilo }) {
+  const css = `.ed-texto { column-count: ${n}; column-gap: ${espacoCm}cm; column-fill: auto; column-height: ${H.toFixed(1)}px; column-wrap: wrap; row-gap: ${G.toFixed(1)}px; ${linha ? "column-rule: 0.75pt solid #444;" : ""} min-height: 0 !important; }`;
+  if (estilo) estilo.textContent = css;
+  const r0 = ed.getBoundingClientRect();
+  const altura = r0.height / z;
+  const paginasN = Math.max(1, Math.round((altura + G) / (H + G)));
+  const paginas = Array.from({ length: paginasN }, (_, k) => ({ topo: k * (H + G), H, orient: "base" }));
+  const quebras = paginas.slice(0, -1).map((p) => p.topo + H);
+  // Linhas de texto com a coluna de cada uma (para os números de linha).
+  const largCol = (r0.width / z - (n - 1) * espacoCm * CM) / n;
+  const linhas = [];
+  const folhas = [...ed.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote,div")].filter((b) => !b.closest("table,[data-sumario]") && ![...b.children].some((c) => BLOCOS.has(c.tagName)));
+  for (const b of folhas) {
+    const r = document.createRange();
+    r.selectNodeContents(b);
+    let rects = [...r.getClientRects()].filter((x) => x.height > 0 && x.width > 0);
+    if (!rects.length) { const q = b.getBoundingClientRect(); if (q.height > 0) rects = [q]; }
+    for (const x of rects) {
+      const y = (x.top - r0.top) / z, xx = (x.left - r0.left) / z;
+      linhas.push({ y, h: (x.bottom - x.top) / z, col: Math.max(0, Math.min(n - 1, Math.floor((xx + 1) / (largCol + espacoCm * CM)))), pag: Math.min(paginasN - 1, Math.floor((y + 1) / (H + G))) });
+    }
+  }
+  linhas.sort((a, b) => a.pag - b.pag || a.col - b.col || a.y - b.y);
+  const juntas = [];
+  for (const l of linhas) {
+    const u = juntas[juntas.length - 1];
+    if (u && u.pag === l.pag && u.col === l.col && l.y < u.y + u.h - 2) u.h = Math.max(u.h, l.y + l.h - u.y);
+    else juntas.push({ ...l, x: l.col * (largCol + espacoCm * CM) });
+  }
+  return { css, quebras, paginas, altura: paginas[paginasN - 1].topo + H, linhas: juntas };
+}

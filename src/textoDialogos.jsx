@@ -387,7 +387,7 @@ export function DialogoColunas({ inicial, aplicar, fechar }) {
         <span>Espaçamento entre elas:</span><Numero valor={v.espaco} mudar={set("espaco")} unidade="cm" passo={0.25} max={5} desab={v.n < 2} />
       </div>
       <Check valor={v.linha} mudar={set("linha")} desab={v.n < 2}>Linha entre colunas</Check>
-      <div style={{ color: "#777", fontSize: 12, marginTop: 8 }}>Vale para o documento inteiro no PDF e no Word. Na tela o texto continua numa coluna só, para facilitar a edição (a barra de status avisa).</div>
+      <div style={{ color: "#777", fontSize: 12, marginTop: 8 }}>Vale para o documento inteiro: na tela (Layout de Impressão, no Chrome ou no Edge), no PDF e no Word.</div>
     </Dialogo>
   );
 }
@@ -404,7 +404,7 @@ export function DialogoNumerosLinha({ inicial, aplicar, fechar }) {
         <span>Numeração:</span>
         <Sel valor={v.reinicia} mudar={set("reinicia")} opcoes={[["pagina", "Reiniciar cada página"], ["continua", "Contínua"]]} />
       </div>
-      <div style={{ color: "#777", fontSize: 12, marginTop: 8 }}>Os números aparecem na margem esquerda, na tela e no Word. Linhas de tabelas não são contadas, como no Word.</div>
+      <div style={{ color: "#777", fontSize: 12, marginTop: 8 }}>Os números aparecem na margem esquerda, na tela, no PDF e no Word. Linhas de tabelas não são contadas, como no Word.</div>
     </Dialogo>
   );
 }
