@@ -2467,7 +2467,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
             <Btn grande icone="@imprimir" rotulo="Imprimir" onClick={() => imprimir()} title="Ctrl+P" />
           </Grupo>
           {onEnviar && <Grupo titulo="Enviar para">
-            <Btn grande icone="@pdf" rotulo="Ferramentas de PDF" onClick={() => exportarPdf(true)} title="Gera o PDF e abre nas ferramentas de PDF do app (juntar com outros arquivos, numerar, comprimir…), sem baixar" />
+            <Btn grande icone="@pdf" rotulo="Enviar ao Conversor" onClick={() => exportarPdf(true)} title="Gera o PDF e abre no Conversor de arquivos do app (juntar com outros arquivos, numerar, comprimir…), sem baixar" />
           </Grupo>}
           <Grupo titulo="Gerenciar">
             <Btn grande icone="@excluir" rotulo="Excluir" onClick={excluir} title="Excluir este documento do navegador" />

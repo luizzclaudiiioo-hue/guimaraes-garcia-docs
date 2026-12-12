@@ -359,7 +359,7 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "-4px 0 14px", fontFamily: "sans-serif", fontSize: 13, color: "#555" }}>
           <span>Continuar neste documento:</span>
           <button onClick={() => onEnviar([new File([blob], nomeArquivo + ".docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })], "texto")} style={sEnviar}>✏️ Editar no editor de texto</button>
-          <button onClick={enviarPdf} disabled={status !== "ok" || gerandoPdf} style={{ ...sEnviar, opacity: status === "ok" && !gerandoPdf ? 1 : 0.5 }}>📚 Ferramentas de PDF</button>
+          <button onClick={enviarPdf} disabled={status !== "ok" || gerandoPdf} style={{ ...sEnviar, opacity: status === "ok" && !gerandoPdf ? 1 : 0.5 }}>🔄 Enviar ao Conversor</button>
         </div>
       )}
       {erroPdf && (

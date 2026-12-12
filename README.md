@@ -61,7 +61,7 @@ aberta, a aba recarrega a página uma vez para pegar a versão nova.
 
 Menu lateral no computador (barra de botões embaixo no celular, com "Mais" para Kit, Texto e
 PDF): **Início**, **Prazos**, **Publicações**, **Kit do cliente**, **Documentos**, **Texto** e
-**PDF e conversões**. A página inicial (`src/Inicio.jsx`) tem a calculadora de prazo numa faixa
+**Conversor de arquivos**. A página inicial (`src/Inicio.jsx`) tem a calculadora de prazo numa faixa
 e três colunas: próximos prazos, publicações novas e atalhos de documentos e ferramentas. A busca
 no DJEN é sempre manual (botão em Publicações); o resultado vale para todas as telas até
 fechar o navegador. As publicações buscadas, as lidas e as escolhas de prazo ficam em
