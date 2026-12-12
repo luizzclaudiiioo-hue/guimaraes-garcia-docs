@@ -17,8 +17,8 @@ Publicação:`;
 const sLabel = { display: "block", fontSize: 11, color: "#555555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
 const sInput = { width: "100%", boxSizing: "border-box", background: "rgba(0,0,0,0.06)", border: "1px solid rgba(90,122,90,0.3)", borderRadius: 8, color: "#2a2a2a", fontSize: 14, padding: "10px 12px", fontFamily: "sans-serif", outline: "none" };
 const sBtn = (dis) => ({ marginTop: 16, width: "100%", padding: "14px 0", background: dis ? "rgba(201,168,76,0.3)" : `linear-gradient(135deg, ${GOLD}, ${GOLD_L})`, border: "none", borderRadius: 10, color: "#1a2940", fontSize: 15, fontWeight: "bold", cursor: dis ? "not-allowed" : "pointer", fontFamily: "sans-serif", letterSpacing: 1 });
-// fontSize 16: o iPhone não dá zoom na tela ao tocar no campo.
-const sMiniInput = { width: 64, boxSizing: "border-box", padding: "5px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.25)", fontSize: 16, fontFamily: "sans-serif", background: "#fff" };
+// Campos com a classe "pz-in": 14px; no iPhone, 16px (abaixo disso ele dá zoom na tela ao tocar no campo).
+const sMiniInput = { width: 64, boxSizing: "border-box", padding: "4px 7px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.25)", fontSize: 14, fontFamily: "sans-serif", background: "#fff" };
 
 const sLink = { background: "none", border: "none", padding: "6px 0", color: GOLD, cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", textDecoration: "underline" };
 
@@ -210,27 +210,28 @@ export default function Publicacoes() {
   return (
     <>
       {/* Caixinhas de marcar maiores, mais fáceis de tocar no celular. */}
-      <style>{`.pub-lista input[type="checkbox"] { width: 18px; height: 18px; vertical-align: middle; margin: 0 6px 0 0; }`}</style>
+      <style>{`.pub-lista input[type="checkbox"] { width: 18px; height: 18px; vertical-align: middle; margin: 0 6px 0 0; }
+        @supports (-webkit-touch-callout: none) { .pz-in { font-size: 16px !important; } }`}</style>
       <div ref={calcRef} style={{ scrollMarginTop: 12 }}>
         <CalculadoraPrazo valor={calc} onChange={setCalc} extras={extras} aberta={calcAberta}
           onAlternar={() => { setCalcAberta(!calcAberta); gravar("pub_calc_aberta", !calcAberta); }} onFeriados={abrirFeriados} />
       </div>
-      <div style={{ fontFamily: "sans-serif", fontSize: 13, color: "#555", margin: "0 0 18px", display: "flex", gap: "8px 14px", flexWrap: "wrap", alignItems: "center" }}>
-        <label>Prazo padrão: <input type="number" inputMode="numeric" min={0} max={120} value={prazoPadrao} onChange={(e) => { const v = Math.min(120, Math.max(0, Number(e.target.value) || 0)); setPrazoPadrao(v); gravar("pub_prazo_padrao", v); }} style={sMiniInput} /> dias úteis</label>
-        <span style={{ color: "#888", fontSize: 12 }}>quando a publicação não diz o prazo (CPC, art. 218, § 3º: 5 dias)</span>
+      <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", margin: "0 0 16px", display: "flex", gap: "6px 12px", flexWrap: "wrap", alignItems: "center" }}>
+        <label>Prazo padrão: <input type="number" inputMode="numeric" min={0} max={120} value={prazoPadrao} onChange={(e) => { const v = Math.min(120, Math.max(0, Number(e.target.value) || 0)); setPrazoPadrao(v); gravar("pub_prazo_padrao", v); }} className="pz-in" style={sMiniInput} /> dias úteis</label>
+        <span style={{ color: "#888", fontSize: 11 }}>quando a publicação não diz o prazo (CPC, art. 218, § 3º: 5 dias)</span>
         <button onClick={() => setVerFeriados((v) => !v)} style={{ ...sLink, padding: "4px 0" }}>{verFeriados ? "Fechar feriados" : `Feriados locais e suspensões${extras.size ? ` (${extras.size})` : ""}`}</button>
-        <span style={{ fontSize: 12, color: nuvem === "ok" ? "#2f5a2f" : "#888", flexBasis: "100%" }}>
+        <span style={{ fontSize: 11, color: nuvem === "ok" ? "#2f5a2f" : "#888", flexBasis: "100%" }}>
           {nuvem === "ok" && "✓ Prazos, padrão e feriados salvos no servidor: valem no computador e no celular."}
           {nuvem === "local" && "Prazos, padrão e feriados ficam só neste navegador (o banco de dados do servidor ainda não foi ligado)."}
           {nuvem === "erro" && "Sem contato com o servidor agora: as mudanças ficam neste navegador e serão enviadas na próxima alteração."}
         </span>
       </div>
       {verFeriados && (
-        <div ref={feriadosRef} style={{ fontFamily: "sans-serif", fontSize: 13, color: "#555", margin: "-8px 0 18px", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px", lineHeight: 1.5 }}>
+        <div ref={feriadosRef} style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", margin: "-6px 0 16px", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px", lineHeight: 1.5 }}>
           Já contam sozinhos: fins de semana, feriados nacionais, Carnaval, Sexta-feira Santa, Corpus Christi e a suspensão de 20/12 a 20/01 (CPC, art. 220).
           Acrescente feriados municipais e estaduais e dias de suspensão do tribunal, uma data por linha (dd/mm/aaaa):
           <textarea value={feriadosTexto} onChange={(e) => { setFeriadosTexto(e.target.value); gravar("pub_feriados", e.target.value); }} placeholder={"25/01/2027 (aniversário de São Paulo)\n09/07/2027 (Revolução Constitucionalista)"}
-            style={{ ...sInput, minHeight: 90, marginTop: 8, fontSize: 16 }} />
+            className="pz-in" style={{ ...sInput, minHeight: 90, marginTop: 8, fontSize: 14 }} />
         </div>
       )}
       <div style={{ fontFamily: "Georgia, serif", color: GOLD, fontSize: 17, fontWeight: "bold", margin: "0 0 10px" }}>📰 Publicações do DJEN</div>
@@ -315,32 +316,32 @@ export default function Publicacoes() {
                   Publicação cancelada pelo tribunal{p.motivoCancelamento ? `: ${p.motivoCancelamento}` : ""}. Sem prazo a contar.
                 </div>
                 ) : (
-                <div style={{ fontFamily: "sans-serif", fontSize: 13, color: "#444", margin: "0 0 10px", padding: "10px 12px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", lineHeight: 1.5 }}>
-                  <select value={prazos[p.id]?.peca || ""} onChange={(e) => mudarPrazo(p.id, "peca", e.target.value)} style={{ ...sMiniInput, width: "100%", maxWidth: 420, marginBottom: 8, padding: "6px 6px" }} aria-label="Peça">
+                <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#444", margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", lineHeight: 1.5 }}>
+                  <select value={prazos[p.id]?.peca || ""} onChange={(e) => mudarPrazo(p.id, "peca", e.target.value)} className="pz-in" style={{ ...sMiniInput, width: "100%", maxWidth: 320, marginBottom: 8, padding: "5px 6px" }} aria-label="Peça">
                     <option value="">Escolher peça (opcional)</option>
                     <OpcoesPecas />
                   </select>
-                  {pecaPorId(prazos[p.id]?.peca) && <div style={{ color: "#555", fontSize: 12, margin: "-4px 0 6px" }}>{pecaPorId(prazos[p.id].peca).artigo}{pecaPorId(prazos[p.id].peca).obs ? ` · ${pecaPorId(prazos[p.id].peca).obs}` : ""}</div>}
+                  {pecaPorId(prazos[p.id]?.peca) && <div style={{ color: "#555", fontSize: 11, margin: "-4px 0 6px" }}>{pecaPorId(prazos[p.id].peca).artigo}{pecaPorId(prazos[p.id].peca).obs ? ` · ${pecaPorId(prazos[p.id].peca).obs}` : ""}</div>}
                   <div style={{ display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
-                    <span style={{ whiteSpace: "nowrap" }}>⏱ Prazo: <input type="number" inputMode="numeric" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.min(120, Math.max(0, Number(e.target.value) || 0)))} style={sMiniInput} aria-label="Dias de prazo (0 = sem prazo)" /> dias{" "}
-                      <select value={prazos[p.id]?.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
+                    <span style={{ whiteSpace: "nowrap" }}>⏱ Prazo: <input type="number" inputMode="numeric" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.min(120, Math.max(0, Number(e.target.value) || 0)))} className="pz-in" style={sMiniInput} aria-label="Dias de prazo (0 = sem prazo)" /> dias{" "}
+                      <select value={prazos[p.id]?.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} className="pz-in" style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
                         <option value="uteis">úteis</option><option value="corridos">corridos</option>
                       </select></span>
                     {pz.origem !== "escolhido" && pz.diasBase > 0 && <span style={{ color: "#777" }}>({pz.origem === "texto" ? "lido no texto" : "padrão"})</span>}
                     <label style={{ cursor: "pointer" }}><input type="checkbox" checked={!!prazos[p.id]?.dobro} onChange={(e) => mudarPrazo(p.id, "dobro", e.target.checked)} /> em dobro</label>
                     {prazos[p.id]?.corridos && <label style={{ cursor: "pointer" }} title="Réu preso, Lei Maria da Penha ou medida urgente: não para de 20/12 a 20/01 (CPP, art. 798-A)"><input type="checkbox" checked={!!prazos[p.id]?.semSuspensao} onChange={(e) => mudarPrazo(p.id, "semSuspensao", e.target.checked)} /> réu preso / urgente</label>}
                     {pz.origem === "escolhido" && pz.original !== pz.diasBase && (
-                      <button onClick={() => mudarPrazo(p.id, "dias", undefined)} style={{ ...sLink, padding: 0, fontSize: 13 }}>voltar para {pz.original} ({pz.origemOriginal})</button>
+                      <button onClick={() => mudarPrazo(p.id, "dias", undefined)} style={{ ...sLink, padding: 0, fontSize: 12 }}>voltar para {pz.original} ({pz.origemOriginal})</button>
                     )}
                   </div>
                   {pz.vencimento
                     ? <>
-                        <div style={{ marginTop: 6 }}><strong style={{ color: sit.cor, fontSize: 15 }}>Vence {dataComDia(pz.vencimento)}</strong></div>
+                        <div style={{ marginTop: 6 }}><strong style={{ color: sit.cor, fontSize: 13 }}>Vence {dataComDia(pz.vencimento)}</strong></div>
                         <div style={{ color: "#555" }}>Publicada {dataPrazo(pz.publicacao)} · 1º dia {dataPrazo(pz.inicio)} · {pz.dias} dias {pz.corridos ? "corridos" : "úteis"}{pz.semSuspensao ? ", sem suspensão" : ""}</div>
-                        {pz.pulados.length > 0 && <div style={{ color: "#6a4a10", fontSize: 12 }}>Não contou: {pz.pulados.join("; ")}.</div>}
+                        {pz.pulados.length > 0 && <div style={{ color: "#6a4a10", fontSize: 11 }}>Não contou: {pz.pulados.join("; ")}.</div>}
                       </>
                     : <div style={{ color: "#777", marginTop: 4 }}>Sem prazo (0 dias). Digite o número de dias para calcular.</div>}
-                  <button onClick={() => abrirNaCalculadora(p, pz)} style={{ ...sLink, padding: "4px 0 0", fontSize: 13 }}>Abrir na calculadora</button>
+                  <button onClick={() => abrirNaCalculadora(p, pz)} style={{ ...sLink, padding: "4px 0 0", fontSize: 12 }}>Abrir na calculadora</button>
                 </div>
                 )}
                 {resumo && (
