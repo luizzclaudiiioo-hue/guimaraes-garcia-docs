@@ -31,6 +31,8 @@ const FORMATOS_LISTA = {
   letras: [["LOWER_LETTER", "%1)"], ["LOWER_ROMAN", "%2)"], ["DECIMAL", "%3."]],
 };
 const MARCADORES = ["\u2022", "\u25E6", "\u25AA"];
+// Biblioteca de Marcadores (<ul data-marca>): símbolo do primeiro nível.
+const MARCAS_LISTA = { circulo: "\u25E6", quadrado: "\u25AA", losango: "\u2756", seta: "\u27A2", visto: "\u2713", travessao: "\u2013" };
 
 function configNumeracao(d) {
   const recuo = (n, largo) => ({ paragraph: { indent: { left: 720 + 540 * n, hanging: largo ? 360 + 180 * n : 360 }, spacing: { before: 0 } } });
@@ -42,9 +44,9 @@ function configNumeracao(d) {
       return { level: n, format: d.LevelFormat[formato], text: t, alignment: d.AlignmentType.LEFT, style: recuo(n, nome === "juridico") };
     }),
   }));
-  config.push({
-    reference: "marcadores",
-    levels: Array.from({ length: 9 }, (_, n) => ({ level: n, format: d.LevelFormat.BULLET, text: MARCADORES[n % 3], alignment: d.AlignmentType.LEFT, style: recuo(n) })),
+  for (const [nome, primeiro] of [["", MARCADORES[0]], ...Object.entries(MARCAS_LISTA)]) config.push({
+    reference: nome ? `marcadores-${nome}` : "marcadores",
+    levels: Array.from({ length: 9 }, (_, n) => ({ level: n, format: d.LevelFormat.BULLET, text: n === 0 ? primeiro : MARCADORES[n % 3], alignment: d.AlignmentType.LEFT, style: recuo(n) })),
   });
   return config;
 }
@@ -103,8 +105,20 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
     if (st.fontWeight === "bold" || Number(st.fontWeight) >= 600) s.bold = true;
     if (st.fontWeight === "normal" || (Number(st.fontWeight) && Number(st.fontWeight) < 600)) s.bold = false;
     if (st.fontStyle === "italic") s.italics = true;
-    if (st.textDecoration.includes("underline") || st.textDecorationLine.includes("underline")) s.underline = {};
-    if (st.textDecoration.includes("line-through") || st.textDecorationLine.includes("line-through")) s.strike = true;
+    const linhaDeco = st.textDecorationLine || st.textDecoration || "";
+    const estiloDeco = st.textDecorationStyle || (/(double|dotted|dashed|wavy)/.exec(st.textDecoration || "") || [])[1] || "";
+    if (/none/.test(linhaDeco) && !/underline|line-through/.test(linhaDeco)) { delete s.underline; s.strike = false; s.doubleStrike = false; }
+    if (linhaDeco.includes("underline")) {
+      s.underline = { type: { double: d.UnderlineType.DOUBLE, dotted: d.UnderlineType.DOTTED, dashed: d.UnderlineType.DASH, wavy: d.UnderlineType.WAVE }[estiloDeco] || d.UnderlineType.SINGLE };
+      const cs = corHex(st.textDecorationColor);
+      if (cs) s.underline.color = cs;
+    }
+    if (linhaDeco.includes("line-through")) { if (estiloDeco === "double" && !linhaDeco.includes("underline")) { s.doubleStrike = true; s.strike = false; } else s.strike = true; }
+    if (st.fontVariant === "small-caps" || st.fontVariantCaps === "small-caps") s.smallCaps = true;
+    if (st.textTransform === "uppercase") s.allCaps = true;
+    if (st.letterSpacing && st.letterSpacing !== "normal") { const t = twips(st.letterSpacing); if (t) s.characterSpacing = t; }
+    if (st.verticalAlign === "super") s.superScript = true;
+    if (st.verticalAlign === "sub") s.subScript = true;
     if (corHex(st.color)) s.color = corHex(st.color);
     if (!/^(P|DIV|H[1-6]|LI|BLOCKQUOTE|TD|TH)$/.test(tag) && corHex(st.backgroundColor)) s.shading ={ type: d.ShadingType.CLEAR, fill: corHex(st.backgroundColor) };
     if (st.fontFamily) s.font = st.fontFamily.split(",")[0].replace(/["']/g, "").trim();
@@ -212,7 +226,7 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
     if (st.lineHeight === "normal") { sp.line = 240; sp.lineRule = d.LineRuleType.AUTO; } // "simples" do Word
     else if (st.lineHeight) {
       if (/^[\d.]+$/.test(st.lineHeight)) { sp.line = Math.round(parseFloat(st.lineHeight) * 240); sp.lineRule = d.LineRuleType.AUTO; }
-      else { const t = twips(st.lineHeight); if (t) { sp.line = t; sp.lineRule = d.LineRuleType.AT_LEAST; } }
+      else { const t = twips(st.lineHeight); if (t) { sp.line = t; sp.lineRule = el.dataset?.entre === "exato" ? d.LineRuleType.EXACT : d.LineRuleType.AT_LEAST; } }
     }
     // Parágrafo com imagem e sem entrelinhas definida: simples (1,5 cortaria a imagem).
     if (!sp.line && el.querySelector?.("img")) { sp.line = 240; sp.lineRule = d.LineRuleType.AUTO; }
@@ -234,6 +248,10 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
     if (tabs.length) p.tabStops = tabs.map((v) => ({ type: d.TabStopType.LEFT, position: Math.round(v * TWIP_CM) }));
     const fundo = corHex(st.backgroundColor);
     if (fundo) p.shading = { type: d.ShadingType.CLEAR, color: "auto", fill: fundo };
+    // Parágrafo › Quebras de linha e de página.
+    if (st.breakBefore === "page" || st.pageBreakBefore === "always") p.pageBreakBefore = true;
+    if (st.breakAfter === "avoid" || st.pageBreakAfter === "avoid") p.keepNext = true;
+    if (st.breakInside === "avoid" || st.pageBreakInside === "avoid") p.keepLines = true;
     return p;
   }
 
@@ -300,7 +318,7 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
   let instanciaLista = 0; // cada lista recomeça do 1
   const ultimaLista = new Map(); // formato → { instância, itens } da última lista
   function lista(el, nivel, ref, inst, out) {
-    const r = el.tagName === "OL" ? ref : "marcadores";
+    const r = el.tagName === "OL" ? ref : MARCAS_LISTA[el.dataset.marca] ? `marcadores-${el.dataset.marca}` : "marcadores";
     for (const filho of el.children) {
       if (filho.tagName === "LI") {
         out.push(paragrafo(filho, { numbering: { reference: r, level: Math.min(nivel, 8), instance: inst } }));
@@ -383,6 +401,24 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
   const cab1 = doc.primeiraDiferente ? blocos(parse(cabecalho1)) : [];
   const rod1 = doc.primeiraDiferente ? blocos(parse(rodape1)) : [];
   const vazio = () => [new d.Paragraph("")];
+  // Design › Marca d'água: vai no cabeçalho (como no Word), atrás do texto em todas as páginas.
+  let marca = null;
+  if (doc.marcaDagua?.texto) {
+    const { TextWatermark } = await import("docx/watermarks");
+    const mk = doc.marcaDagua;
+    marca = () => new d.Paragraph({ children: [new TextWatermark({ text: mk.texto, font: mk.fonte || "Arial", color: (mk.cor || "#c0c0c0").replace("#", ""), opacity: mk.semitransparente === false ? 1 : 0.5, layout: mk.layout === "horizontal" ? "horizontal" : "diagonal" })] });
+  }
+  const comMarca = (filhos) => (marca ? [marca(), ...filhos] : filhos);
+  // Design › Bordas da página; Layout › Colunas e Números de linha; Configurar Página › alinhamento vertical.
+  const bp = doc.bordaPagina;
+  const estiloBorda = bp && ({ double: d.BorderStyle.DOUBLE, dashed: d.BorderStyle.DASHED, dotted: d.BorderStyle.DOTTED }[bp.estilo] || d.BorderStyle.SINGLE);
+  const ladoBorda = bp && { style: estiloBorda, size: Math.max(2, Math.round((bp.largura || 1) * 8)), color: (bp.cor || "#000000").replace("#", ""), space: Math.round(bp.distancia ?? 24) };
+  const extrasSecao = {
+    ...(bp ? { borders: { pageBorders: { display: "allPages", offsetFrom: "page", zOrder: "front" }, pageBorderTop: ladoBorda, pageBorderBottom: ladoBorda, pageBorderLeft: ladoBorda, pageBorderRight: ladoBorda } } : {}),
+    ...(pagina.colunas?.n > 1 ? { column: { count: pagina.colunas.n, space: Math.round((pagina.colunas.espaco ?? 1.25) * TWIP_CM), separate: !!pagina.colunas.linha, equalWidth: true } } : {}),
+    ...(doc.numLinhas ? { lineNumbers: { countBy: doc.numLinhas.cada || 1, restart: doc.numLinhas.reinicia === "continua" ? "continuous" : "newPage", distance: 284 } } : {}),
+    ...(pagina.alinhaVertical && pagina.alinhaVertical !== "top" ? { verticalAlign: pagina.alinhaVertical } : {}),
+  };
 
   const titulo = (id, nome, t) => ({
     id, name: nome, basedOn: "Normal", next: "Normal", quickFormat: true,
@@ -410,6 +446,8 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
     notasDocx[n] = { children: b.length ? b : [new d.Paragraph("")] };
   }
   const documento = new d.Document({
+    ...(doc.corPagina ? { background: { color: doc.corPagina.replace("#", "") } } : {}),
+    ...(doc.hifenizar ? { hyphenation: { autoHyphenation: true, consecutiveHyphenLimit: 2, hyphenationZone: 357 } } : {}),
     numbering: { config: configNumeracao(d) },
     styles: {
       default: { document: {
@@ -454,12 +492,16 @@ export async function htmlParaDocx(doc, { html, cabecalho, rodape, cabecalho1 = 
         page: {
           size: { width: Math.round(w * TWIP_CM), height: Math.round(h * TWIP_CM), orientation: pt.orient === "paisagem" ? d.PageOrientation.LANDSCAPE : d.PageOrientation.PORTRAIT },
           margin: { top: Math.round(m.sup * TWIP_CM), bottom: Math.round(m.inf * TWIP_CM), left: Math.round(m.esq * TWIP_CM), right: Math.round(m.dir * TWIP_CM), header: Math.round(1.25 * TWIP_CM), footer: Math.round(1.25 * TWIP_CM) },
+          ...(extrasSecao.borders ? { borders: extrasSecao.borders } : {}),
         },
+        ...(extrasSecao.column ? { column: extrasSecao.column } : {}),
+        ...(extrasSecao.lineNumbers ? { lineNumbers: extrasSecao.lineNumbers } : {}),
+        ...(extrasSecao.verticalAlign && i === 0 ? { verticalAlign: extrasSecao.verticalAlign } : {}),
       },
       ...(i > 0 ? { children: filhosPartes[i].length ? filhosPartes[i] : [new d.Paragraph("")] } : {
       headers: doc.primeiraDiferente
-        ? { default: new d.Header({ children: cabFilhos.length ? cabFilhos : vazio() }), first: new d.Header({ children: cab1.length ? cab1 : vazio() }) }
-        : cabFilhos.length ? { default: new d.Header({ children: cabFilhos }) } : undefined,
+        ? { default: new d.Header({ children: comMarca(cabFilhos.length ? cabFilhos : vazio()) }), first: new d.Header({ children: comMarca(cab1.length ? cab1 : vazio()) }) }
+        : cabFilhos.length || marca ? { default: new d.Header({ children: comMarca(cabFilhos) }) } : undefined,
       footers: doc.primeiraDiferente
         ? { default: new d.Footer({ children: rodapeFilhos.length ? rodapeFilhos : vazio() }), first: new d.Footer({ children: rod1.length ? rod1 : vazio() }) }
         : rodapeFilhos.length ? { default: new d.Footer({ children: rodapeFilhos }) } : undefined,

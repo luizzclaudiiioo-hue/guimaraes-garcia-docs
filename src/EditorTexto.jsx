@@ -8,10 +8,15 @@ import { CM, PAGINA_PADRAO, dimensoes, docxParaHtml, htmlParaDocx } from "./docx
 import * as T from "./textoTabelas.js";
 import { ESTILOS_PADRAO, cssEstilos, estilosDe } from "./textoEstilos.js";
 import * as R from "./textoRevisao.js";
-import { fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
+import { paginar, paginarColunas, suportaColunasNaTela } from "./textoPaginas.js";
+import { Icone } from "./textoIcones.jsx";
+import { FONTES, Numero, DialogoParagrafo, DialogoFonte, DialogoPagina, DialogoMarcaDagua, DialogoBordasPagina, DialogoColunas, DialogoNumerosLinha, DialogoOpcoes } from "./textoDialogos.jsx";
+import * as M from "./textoModelos.jsx";
+import { cssSubstitutasTela, fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
 import { TIPOS, arquivoLembrado, baixar, escolherArquivo, gravarNoArquivo, lembrarArquivo, recursosNaoSuportados, salvarComo, suportaArquivoLocal } from "./arquivoLocal.js";
 
 const GOLD = "#9a6e1e";
+const INTERVALO_PAGINAS = 18; // px de fundo entre uma folha e a outra
 const CHAVE = "editorTexto.docs";
 
 // localStorage pode falhar (aba anônima, bloqueio do navegador): o editor segue sem ele.
@@ -44,6 +49,29 @@ function novoDoc(nome = "Documento sem título", extra = {}) {
   };
 }
 
+// Opções do editor (Arquivo › Opções), guardadas só no navegador de quem usa (nada vai para o servidor).
+const OPCOES_PADRAO = {
+  autor: "", zoom: 100, fundoEscuro: true, ortografia: true, autoCorrecao: true, hifenizar: false, regua: true, paginasSeparadas: true, grade: true,
+  padrao: { fonte: "Arial Narrow", tamanho: 11, entrelinhas: 1.5, alinhamento: "left", recuo: 0, depois: 6, tam: "A4", margens: { sup: 3, inf: 2, esq: 3, dir: 2 } },
+};
+function opcoesSalvas() {
+  const o = ler("editorTexto.opcoes", {}) || {};
+  return {
+    ...OPCOES_PADRAO, ...o,
+    regua: ler("editorTexto.regua", true), fundoEscuro: ler("editorTexto.fundoEscuro", true), paginasSeparadas: ler("editorTexto.paginasSeparadas", true), autor: ler("editorTexto.autor", ""),
+    padrao: { ...OPCOES_PADRAO.padrao, ...(o.padrao || {}), margens: { ...OPCOES_PADRAO.padrao.margens, ...(o.padrao?.margens || {}) } },
+  };
+}
+// Página e estilos de um documento novo, conforme as opções.
+function docPadrao(op = opcoesSalvas()) {
+  const p = op.padrao;
+  return {
+    pagina: { tam: p.tam, orient: "retrato", margens: { ...p.margens } },
+    estilos: { normal: { fonte: p.fonte, tamanho: p.tamanho, entrelinhas: p.entrelinhas, alinhamento: p.alinhamento, recuo: p.recuo, depois: p.depois }, h1: { fonte: p.fonte }, h2: { fonte: p.fonte }, h3: { fonte: p.fonte }, citacao: { fonte: p.fonte } },
+    ...(op.hifenizar ? { hifenizar: true } : {}),
+  };
+}
+
 // Montador de páginas (paged.js) carregado na janela de impressão/PDF.
 const pagedUrl = new URL("../node_modules/pagedjs/dist/paged.polyfill.min.js", import.meta.url).href;
 async function fontesEmbutidas() {
@@ -63,7 +91,7 @@ function sanitizar(html) {
   return corpo.innerHTML;
 }
 
-const FONTES = ["Times New Roman", "Arial", "Arial Narrow", "Calibri", "Georgia", "Verdana", "Courier New"];
+const CSS_SUBSTITUTAS = cssSubstitutasTela();
 const TAMANHOS = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36];
 
 // Arial Narrow (e a Arial Nova Cond dos modelos) nem sempre estão instaladas: na tela,
@@ -87,7 +115,7 @@ const COR_ABAS = "#ece6d8";
 const COR_FAIXA = "#f8f5ee";
 const COR_STATUS = "#5a6458";
 const COR_FUNDO_ESCURO = "#6b7468"; // em volta da página: mais escuro que a folha, sem pesar
-const ABAS = [["arquivo", "Arquivo"], ["inicio", "Página Inicial"], ["inserir", "Inserir"], ["layout", "Layout"], ["referencias", "Referências"], ["revisao", "Revisão"], ["exibir", "Exibir"]];
+const ABAS = [["arquivo", "Arquivo"], ["inicio", "Página Inicial"], ["inserir", "Inserir"], ["design", "Design"], ["layout", "Layout"], ["referencias", "Referências"], ["revisao", "Revisão"], ["exibir", "Exibir"]];
 const SIMBOLOS = ["§", "º", "ª", "–", "—", "…", "“", "”", "«", "»", "©", "®", "™", "°", "½", "€", "•", "¶"];
 const sRapido = { background: "transparent", border: 0, color: "#fff", fontSize: 15, cursor: "pointer", padding: "2px 6px", borderRadius: 4 };
 const sColuna = { display: "flex", flexDirection: "column", gap: 3, justifyContent: "center" };
@@ -95,14 +123,93 @@ const sLinha = { display: "flex", gap: 2, alignItems: "center" };
 const sCor = { display: "inline-flex", alignItems: "center", gap: 2, height: 26, padding: "0 5px", border: "1px solid transparent", borderRadius: 3, cursor: "pointer", fontSize: 13, fontWeight: 600 };
 const sInputCor = { width: 16, height: 16, border: 0, padding: 0, background: "none", cursor: "pointer" };
 const sRotulo = { fontSize: 12, color: "#555", width: 92 };
+const sRotuloCurto = { fontSize: 12, color: "#444", width: 58 };
 const sZoomBt = { background: "none", border: "1px solid rgba(255,255,255,0.25)", color: "inherit", borderRadius: 3, width: 22, height: 20, cursor: "pointer", fontSize: 12, padding: 0 };
 
+
+// ----- leitura da formatação onde está o cursor (para a faixa e as caixas de diálogo) -----
+const PX_PT = 0.75;
+const arred = (v, passo = 0.05) => Math.round(v / passo) * passo;
+const BLOCO_SEL = "p,h1,h2,h3,h4,h5,h6,li,blockquote,div:not(.ed-texto):not(.ed-area)";
+function elementoDoCursor(sel) {
+  const n = sel?.anchorNode;
+  if (!n) return null;
+  return n.nodeType === 3 ? n.parentElement : n;
+}
+function hexDe(cor) {
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(cor || "");
+  return m ? "#" + m.slice(1, 4).map((x) => Number(x).toString(16).padStart(2, "0")).join("") : "#000000";
+}
+function lerFonteDe(el) {
+  const cs = getComputedStyle(el);
+  const negrito = cs.fontWeight === "bold" || Number(cs.fontWeight) >= 600;
+  const italico = cs.fontStyle === "italic";
+  let sub = "", corSub = "", tachado = false, tachadoDuplo = false;
+  for (let n = el; n && !n.classList?.contains("ed-texto"); n = n.parentElement) {
+    const c = getComputedStyle(n);
+    if (!sub && (c.textDecorationLine.includes("underline") || n.tagName === "U")) { sub = { double: "duplo", dotted: "pontilhado", dashed: "tracejado", wavy: "ondulado" }[c.textDecorationStyle] || "simples"; corSub = n.style.textDecorationColor ? hexDe(c.textDecorationColor) : ""; }
+    if (!tachado && !tachadoDuplo && (c.textDecorationLine.includes("line-through") || /^(S|STRIKE)$/.test(n.tagName))) { if (c.textDecorationStyle === "double") tachadoDuplo = true; else tachado = true; }
+  }
+  return {
+    fonte: cs.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
+    estilo: negrito && italico ? "negritoItalico" : negrito ? "negrito" : italico ? "italico" : "normal",
+    tamanho: arred(parseFloat(cs.fontSize) * PX_PT, 0.5), cor: hexDe(cs.color), sublinhado: sub, corSublinhado: corSub, tachado, tachadoDuplo,
+    sobrescrito: !!el.closest("sup"), subscrito: !!el.closest("sub"), versalete: cs.fontVariantCaps === "small-caps" || cs.fontVariant === "small-caps", maiusculas: cs.textTransform === "uppercase",
+    espacamento: cs.letterSpacing === "normal" ? 0 : arred(parseFloat(cs.letterSpacing) * PX_PT, 0.1),
+  };
+}
+function lerParagrafoDe(b) {
+  const cs = getComputedStyle(b);
+  const ind = parseFloat(cs.textIndent) || 0, ml = parseFloat(cs.marginLeft) || 0;
+  const especial = ind > 0.5 ? "primeira" : ind < -0.5 ? "deslocamento" : "";
+  const por = arred(Math.abs(ind) / CM);
+  const lhIn = b.style.lineHeight;
+  let entre = "1", em = 1;
+  if (/^[\d.]+$/.test(lhIn)) { const n = parseFloat(lhIn); if (["1", "1.15", "1.5", "2"].includes(String(n))) entre = String(n); else { entre = "multiplo"; em = n; } }
+  else if (/(pt|px)$/.test(lhIn)) { entre = b.dataset.entre === "exato" ? "exato" : "minimo"; em = arred(parseFloat(cs.lineHeight) * PX_PT, 0.5); }
+  else { const r = cs.lineHeight === "normal" ? 1 : parseFloat(cs.lineHeight) / parseFloat(cs.fontSize); const op = [1, 1.15, 1.5, 2].reduce((a, x) => (Math.abs(x - r) < Math.abs(a - r) ? x : a), 1); if (Math.abs(op - r) < 0.04) entre = String(op); else { entre = "multiplo"; em = arred(r, 0.01); } }
+  return {
+    alinhamento: { start: "left", end: "right", "-webkit-left": "left" }[cs.textAlign] || cs.textAlign,
+    esq: arred((ml - (especial === "deslocamento" ? Math.abs(ind) : 0)) / CM), dir: arred((parseFloat(cs.marginRight) || 0) / CM),
+    especial, por: especial ? por : 1.25,
+    antes: arred((parseFloat(cs.marginTop) || 0) * PX_PT, 0.5), depois: arred((parseFloat(cs.marginBottom) || 0) * PX_PT, 0.5), entre, em,
+    manterProximo: b.style.breakAfter === "avoid", manterLinhas: b.style.breakInside === "avoid", quebraAntes: b.style.breakBefore === "page",
+  };
+}
+function formatoNoCursor(sel) {
+  const el = elementoDoCursor(sel);
+  if (!el || !el.closest(".ed-texto")) return {};
+  const cs = getComputedStyle(el);
+  const b = el.closest(BLOCO_SEL);
+  const out = { fonte: cs.fontFamily.split(",")[0].replace(/["']/g, "").trim(), tamanho: arred(parseFloat(cs.fontSize) * PX_PT, 0.5) };
+  if (b && b.closest(".ed-texto")) {
+    const bs = getComputedStyle(b);
+    const ind = parseFloat(bs.textIndent) || 0;
+    out.alinhamento = { start: "left", end: "right", left: "left", right: "right", center: "center", justify: "justify" }[bs.textAlign] || "left";
+    out.par = { esq: arred(((parseFloat(bs.marginLeft) || 0) - (ind < 0 ? -ind : 0)) / CM), dir: arred((parseFloat(bs.marginRight) || 0) / CM), antes: arred((parseFloat(bs.marginTop) || 0) * PX_PT, 0.5), depois: arred((parseFloat(bs.marginBottom) || 0) * PX_PT, 0.5), primeira: arred(ind / CM) };
+  }
+  return out;
+}
+
 // Grupo da faixa de opções, com a legenda embaixo (como no Word).
-function Grupo({ titulo, children }) {
+// Ícone branco da barra de título (salvar, desfazer, refazer).
+function IconeBarra({ d }) {
+  return <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block" }}><path d={d} /></svg>;
+}
+
+// "abrir": a setinha no canto (↘) que abre a caixa de diálogo completa do grupo.
+function Grupo({ titulo, children, abrir, dica }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #ddd6c6", padding: "0 8px", margin: "0 0 2px" }}>
+    <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid #ddd6c6", padding: "0 8px", margin: "0 0 2px", position: "relative" }}>
       <div style={{ display: "flex", gap: 4, alignItems: "flex-start", flex: 1 }}>{children}</div>
-      <div style={{ fontSize: 11, color: "#7a7468", textAlign: "center", paddingTop: 3, whiteSpace: "nowrap" }}>{titulo}</div>
+      <div style={{ fontSize: 11, color: "#7a7468", textAlign: "center", paddingTop: 3, whiteSpace: "nowrap", paddingRight: abrir ? 12 : 0 }}>{titulo}</div>
+      {abrir && (
+        <button onClick={abrir} title={dica || `Mais opções de ${titulo}`} aria-label={dica || `Mais opções de ${titulo}`}
+          style={{ position: "absolute", right: 1, bottom: 1, width: 15, height: 15, border: 0, background: "none", cursor: "pointer", padding: 0, borderRadius: 2 }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "#efe8d8"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}>
+          <svg width="11" height="11" viewBox="0 0 11 11" style={{ display: "block", margin: "auto" }}><path d="M1.5 1.5h4M1.5 1.5v4M3 3l6 6M9 5v4H5" fill="none" stroke="#6a6458" strokeWidth="1.1" /></svg>
+        </button>
+      )}
     </div>
   );
 }
@@ -117,15 +224,34 @@ function Btn({ icone, rotulo, grande, ativo, onClick, title }) {
   return (
     <button onClick={onClick} title={title || (typeof rotulo === "string" ? rotulo : undefined)} onMouseEnter={() => setSobre(true)} onMouseLeave={() => setSobre(false)}
       style={{ ...estilo, background: fundo, border: `1px solid ${ativo ? "#d8bf86" : sobre ? "#e2d8c2" : "transparent"}`, borderRadius: 3, cursor: "pointer", color: "#2a2a2a", fontFamily: FONTE_UI, justifyContent: grande ? "flex-start" : "center", textAlign: "center" }}>
-      <span style={{ fontSize: grande ? 22 : 14, lineHeight: 1, color: ativo ? GOLD : "#3a3a3a" }}>{icone}</span>
+      <span style={{ fontSize: grande ? 22 : 14, lineHeight: 1, color: ativo ? GOLD : "#3a3a3a" }}>{typeof icone === "string" && icone.startsWith("@") ? <Icone n={icone.slice(1)} tam={grande ? 30 : 17} /> : icone}</span>
       {rotulo && <span style={{ whiteSpace: grande ? "normal" : "nowrap" }}>{rotulo}</span>}
     </button>
   );
 }
 
-// Botão com menu suspenso.
-function Menu({ icone, rotulo, grande, title, itens }) {
-  const [aberto, setAberto] = useState(false);
+// Lista suspensa dos botões da faixa. "itens": [rótulo, ação] (rótulo pode ser JSX), null para
+// uma linha divisória, { titulo } para um cabeçalho; ou uma função (fechar) => JSX.
+function ListaSuspensa({ itens, fechar, topo, largMin = 220 }) {
+  const conteudo = typeof itens === "function" ? itens(fechar) : itens.map((it, i) => {
+    if (it === null) return <div key={i} style={{ height: 1, background: "#e6dfd0", margin: "4px 0" }} />;
+    if (!Array.isArray(it)) return <div key={i} style={{ padding: "6px 12px 3px", fontSize: 11.5, fontWeight: 600, color: "#6b5a3a", background: "#f7f3ea" }}>{it.titulo}</div>;
+    const [t, f] = it;
+    return (
+      <button key={i} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); f(); }}
+        onMouseEnter={(e) => { e.currentTarget.style.background = "#f4eee2"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
+        style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
+    );
+  });
+  return (
+    <div data-sem-foco onMouseDown={(e) => { if (!e.target.closest("input")) e.preventDefault(); }}
+      style={{ position: "absolute", top: topo, left: 0, zIndex: 30, background: "#fff", border: "1px solid #d0c8b6", borderRadius: 4, boxShadow: "0 4px 16px rgba(0,0,0,0.18)", padding: "4px 0", minWidth: largMin }}>
+      {conteudo}
+    </div>
+  );
+}
+
+function useFecharFora(aberto, setAberto) {
   const ref = useRef(null);
   useEffect(() => {
     if (!aberto) return;
@@ -133,21 +259,124 @@ function Menu({ icone, rotulo, grande, title, itens }) {
     window.addEventListener("mousedown", fora);
     return () => window.removeEventListener("mousedown", fora);
   }, [aberto]);
+  return ref;
+}
+
+// Botão com menu suspenso.
+function Menu({ icone, rotulo, grande, title, itens, largMin }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useFecharFora(aberto, setAberto);
   return (
     <span ref={ref} style={{ position: "relative" }}>
-      <Btn grande={grande} icone={icone} rotulo={rotulo ? `${rotulo} ▾` : "▾"} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />
-      {aberto && (
-        <div style={{ position: "absolute", top: grande ? 68 : 28, left: 0, zIndex: 30, background: "#fff", border: "1px solid #d0c8b6", borderRadius: 4, boxShadow: "0 4px 16px rgba(0,0,0,0.18)", padding: "4px 0", minWidth: 220 }}>
-          {itens.map(([t, f]) => (
-            <button key={t} onMouseDown={(e) => e.preventDefault()} onClick={() => { setAberto(false); f(); }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "#f4eee2"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}
-              style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", padding: "6px 12px", fontSize: 13, cursor: "pointer", fontFamily: FONTE_UI, whiteSpace: "nowrap" }}>{t}</button>
-          ))}
-        </div>
-      )}
+      {grande || rotulo
+        ? <Btn grande={grande} icone={icone} rotulo={rotulo ? `${rotulo} ▾` : "▾"} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />
+        : <BotaoSeta icone={icone} ativo={aberto} title={title} onClick={() => setAberto((x) => !x)} />}
+      {aberto && <ListaSuspensa itens={itens} fechar={() => setAberto(false)} topo={grande ? 68 : 28} largMin={largMin} />}
     </span>
   );
 }
+
+const SETA = <svg width="7" height="4" viewBox="0 0 7 4" style={{ display: "block" }}><path d="M0 0h7L3.5 4z" fill="#555" /></svg>;
+const corDaBorda = (ativo, sobre) => (ativo ? "#d8bf86" : sobre ? "#e2d8c2" : "transparent");
+const iconeDe = (icone, tam = 17) => (typeof icone === "string" && icone.startsWith("@") ? <Icone n={icone.slice(1)} tam={tam} /> : icone);
+
+// Botão pequeno que só abre menu: ícone + setinha, como os do Word.
+function BotaoSeta({ icone, ativo, title, onClick }) {
+  const [sobre, setSobre] = useState(false);
+  return (
+    <button onClick={onClick} title={title} onMouseEnter={() => setSobre(true)} onMouseLeave={() => setSobre(false)}
+      style={{ display: "flex", alignItems: "center", gap: 3, height: 26, padding: "0 4px", background: ativo ? "#f0e2c2" : sobre ? "#efe8d8" : "transparent", border: `1px solid ${corDaBorda(ativo, sobre)}`, borderRadius: 3, cursor: "pointer", color: "#3a3a3a", fontFamily: FONTE_UI, fontSize: 14 }}>
+      {icone && <span style={{ display: "flex", lineHeight: 1 }}>{iconeDe(icone)}</span>}{SETA}
+    </button>
+  );
+}
+
+// Botão dividido do Word: a parte da esquerda aplica, a seta abre as opções.
+function Dividido({ icone, ativo, title, tituloSeta, onClick, itens, largMin }) {
+  const [aberto, setAberto] = useState(false);
+  const [sobre, setSobre] = useState(null); // "a" | "b"
+  const ref = useFecharFora(aberto, setAberto);
+  const borda = corDaBorda(ativo || aberto, sobre);
+  const parte = (lado) => ({ display: "flex", alignItems: "center", justifyContent: "center", height: 26, border: 0, cursor: "pointer", fontFamily: FONTE_UI, color: "#3a3a3a", fontSize: 14,
+    background: (lado === "a" && ativo) || (lado === "b" && aberto) ? "#f0e2c2" : sobre === lado ? "#efe8d8" : "transparent" });
+  return (
+    <span ref={ref} style={{ position: "relative", display: "inline-flex", border: `1px solid ${borda}`, borderRadius: 3 }} onMouseLeave={() => setSobre(null)}>
+      <button onClick={onClick} title={title} onMouseEnter={() => setSobre("a")} style={{ ...parte("a"), minWidth: 24, padding: "0 3px", borderRadius: "3px 0 0 3px" }}>{iconeDe(icone)}</button>
+      <button onClick={() => setAberto((x) => !x)} title={tituloSeta || title} onMouseEnter={() => setSobre("b")} style={{ ...parte("b"), width: 13, padding: 0, borderLeft: `1px solid ${sobre ? "#e2d8c2" : "transparent"}`, borderRadius: "0 3px 3px 0" }}>{SETA}</button>
+      {aberto && <ListaSuspensa itens={itens} fechar={() => setAberto(false)} topo={28} largMin={largMin} />}
+    </span>
+  );
+}
+
+// Ícone com a barrinha de cor embaixo (cor da fonte, realce, sombreamento).
+function ComCor({ children, cor }) {
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+      <span style={{ height: 15, display: "flex", alignItems: "flex-end" }}>{children}</span>
+      <span style={{ width: 16, height: 4, marginTop: 1, background: cor || "transparent", border: cor ? 0 : "1px solid #999", boxSizing: "border-box" }} />
+    </span>
+  );
+}
+
+// Paleta de cores como a do Word: cores do tema em tons e as cores padrão.
+const TEMA = ["#ffffff", "#000000", "#e7e6e6", "#44546a", "#9a6e1e", "#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#70ad47"];
+const tom = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f))); return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join(""); };
+const PADRAO_CORES = ["#c00000", "#ff0000", "#ffc000", "#ffff00", "#92d050", "#00b050", "#00b0f0", "#0070c0", "#002060", "#7030a0"];
+const REALCES = ["#ffff00", "#00ff00", "#00ffff", "#ff00ff", "#0000ff", "#ff0000", "#000080", "#008080", "#008000", "#800080", "#800000", "#808000", "#808080", "#c0c0c0", "#000000"];
+function Amostra({ cor, escolher, fechar, tam = 14 }) {
+  return <button title={cor} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); escolher(cor); }}
+    style={{ width: tam, height: tam, padding: 0, border: "1px solid #d3d3d3", background: cor, cursor: "pointer" }}
+    onMouseEnter={(e) => { e.currentTarget.style.outline = "1px solid #e8a33d"; }} onMouseLeave={(e) => { e.currentTarget.style.outline = "none"; }} />;
+}
+function paletaCores({ escolher, semCor, rotuloSemCor = "Automático", tema = true }) {
+  return (fechar) => (
+    <div style={{ padding: "4px 8px 6px", fontFamily: FONTE_UI, fontSize: 12.5 }}>
+      {semCor && <button onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); semCor(); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "none", padding: "4px 2px", cursor: "pointer", fontSize: 12.5, fontFamily: FONTE_UI }}>
+        <span style={{ width: 14, height: 14, border: "1px solid #999", background: rotuloSemCor === "Automático" ? "#000" : "#fff" }} />{rotuloSemCor}</button>}
+      {tema && <>
+        <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "4px 0" }}>Cores do Tema</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px" }}>
+          {TEMA.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} />)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px", marginTop: 4 }}>
+          {[0.8, 0.6, 0.4, -0.25, -0.5].flatMap((f) => TEMA.map((c) => <Amostra key={c + f} cor={tom(c, c === "#ffffff" ? -Math.abs(f) / 2 - 0.05 : c === "#000000" ? Math.abs(f) : f)} escolher={escolher} fechar={fechar} />))}
+        </div>
+        <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "8px 0 4px" }}>Cores Padrão</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 14px)", gap: "0 4px" }}>
+          {PADRAO_CORES.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} />)}
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, padding: "4px 2px", cursor: "pointer" }}>
+          <Icone n="corPagina" tam={14} /> Mais Cores…
+          <input type="color" onChange={(e) => { escolher(e.target.value); fechar(); }} style={{ width: 0, height: 0, opacity: 0, border: 0, padding: 0 }} />
+        </label>
+      </>}
+    </div>
+  );
+}
+function paletaRealce({ escolher, semCor }) {
+  return (fechar) => (
+    <div style={{ padding: "6px 8px", fontFamily: FONTE_UI, fontSize: 12.5 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 22px)", gap: 4 }}>
+        {REALCES.map((c) => <Amostra key={c} cor={c} escolher={escolher} fechar={fechar} tam={22} />)}
+      </div>
+      <button onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); semCor(); }} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "none", padding: "8px 2px 2px", cursor: "pointer", fontSize: 12.5, fontFamily: FONTE_UI }}>
+        <span style={{ width: 14, height: 14, border: "1px solid #999", background: "#fff" }} />Sem Cor</button>
+    </div>
+  );
+}
+
+// Ícone das bordas do parágrafo: grade pontilhada com o(s) lado(s) escolhido(s) em traço cheio.
+function IconeBorda({ tipo }) {
+  const lados = { inferior: ["M2 15H16"], superior: ["M2 3H16"], esquerda: ["M2 3V15"], direita: ["M16 3V15"], caixa: ["M2 3H16V15H2Z"], externas: ["M2 3H16V15H2Z"], todas: ["M2 3H16V15H2Z", "M9 3V15", "M2 9H16"], nenhuma: [] }[tipo] || [];
+  return (
+    <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+      <path d="M2 3H16V15H2Z M9 3V15 M2 9H16" stroke="#9a9a9a" strokeWidth="1" strokeDasharray="1 1.6" />
+      {lados.map((d, i) => <path key={i} d={d} stroke="#3a3a3a" strokeWidth="1.6" />)}
+    </svg>
+  );
+}
+
+const sSepFaixa = { width: 1, alignSelf: "stretch", background: "#ddd5c4", margin: "3px 3px" };
 
 function ContagemPalavras({ editor, paginas, fechar }) {
   const texto = (editor?.innerText || "").replace(/\u200b/g, "");
@@ -190,6 +419,7 @@ const CSS_PAGINA = `
 .ed-texto hr { border: 0; border-top: 1px dashed #bbb; margin: 8pt 0; }
 .ed-texto span.tab { display: inline-block; white-space: pre; text-indent: 0; }
 .ed-texto img { max-width: 100%; }
+.ed-texto.hifenizar { hyphens: auto; -webkit-hyphens: auto; }
 .ed-area { font-size: 10pt; line-height: 1.3; min-height: 1.2em; outline: none; border: 1px dashed transparent; border-radius: 4px; padding: 2px 4px; }
 .ed-area:not(.ed-cabrod):hover, .ed-area:not(.ed-cabrod):focus { border-color: #d8cfb8; }
 .ed-area:not(.ed-cabrod):empty::before { content: attr(data-vazio); color: #b9b2a3; }
@@ -201,6 +431,12 @@ const CSS_PAGINA = `
 
 // Formatos de numeração em vários níveis (valem também na impressão).
 const CSS_LISTAS = `
+.ed-texto ul[data-marca="circulo"] > li { list-style-type: circle; }
+.ed-texto ul[data-marca="quadrado"] > li { list-style-type: square; }
+.ed-texto ul[data-marca="losango"] > li { list-style-type: "\\2756  "; }
+.ed-texto ul[data-marca="seta"] > li { list-style-type: "\\27A2  "; }
+.ed-texto ul[data-marca="visto"] > li { list-style-type: "\\2713  "; }
+.ed-texto ul[data-marca="travessao"] > li { list-style-type: "\\2013  "; }
 .ed-texto ol[data-num="juridico"] li::marker, .ed-texto ol[data-num="juridico"] ol li::marker { content: counters(list-item, ".") ". "; }
 .ed-texto ol[data-num="alfa"] > li::marker { content: counter(list-item) ". "; }
 .ed-texto ol[data-num="alfa"] ol > li::marker { content: counter(list-item, lower-alpha) ") "; }
@@ -215,6 +451,10 @@ const CSS_LISTAS = `
 
 // Só na tela (não vai para a impressão): seleção de células e linhas-guia.
 const CSS_TELA = `
+.ed-texto.mostrar-tudo p::after, .ed-texto.mostrar-tudo h1::after, .ed-texto.mostrar-tudo h2::after, .ed-texto.mostrar-tudo h3::after, .ed-texto.mostrar-tudo h4::after, .ed-texto.mostrar-tudo li::after { content: "\\00B6"; color: #7d8fb0; font-weight: normal; font-style: normal; text-decoration: none; margin-left: 1px; }
+.ed-texto.mostrar-tudo br:not(:last-child)::after { content: "\\21B5"; color: #7d8fb0; }
+.ed-texto.mostrar-tudo hr:not(.secao) { border-top: 1px dotted #7d8fb0; }
+
 .ed-texto td[data-sel], .ed-texto th[data-sel] { background-image: linear-gradient(rgba(60,110,200,0.22), rgba(60,110,200,0.22)) !important; }
 .ed-texto td, .ed-texto th { outline: 1px dotted #d6d0c2; outline-offset: -1px; }
 .ed-texto table { margin-bottom: 6pt; }
@@ -234,7 +474,7 @@ const CSS_TELA = `
 export default function EditorTexto() {
   const [docs, setDocs] = useState(() => {
     const salvos = ler(CHAVE, null);
-    return salvos?.length ? salvos : [novoDoc()];
+    return salvos?.length ? salvos : [novoDoc(undefined, docPadrao())];
   });
   const [atualId, setAtualId] = useState(() => docs[0].id);
   const [estado, setEstado] = useState({});
@@ -250,21 +490,34 @@ export default function EditorTexto() {
   const [imgSel, setImgSel] = useState(null); // imagem selecionada (elemento)
   const [painelEstilos, setPainelEstilos] = useState(false);
   const [abaFaixa, setAbaFaixa] = useState("inicio");
-  const [faixaRecolhida, setFaixaRecolhida] = useState(false);
+  // No celular a faixa começa recolhida (só as abas e uma barra curta); toque numa aba para abrir.
+  const [faixaRecolhida, setFaixaRecolhida] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 600px)").matches);
   // Celular: a folha não cabe na tela. As margens viram estreitas só na tela (o arquivo e o PDF
   // continuam com as margens do documento), a régua e as quebras de página somem e a faixa de
   // opções deixa de ficar presa no alto.
   const celular = useTelaEstreita();
   const [pincel, setPincel] = useState(null); // formatação copiada pelo pincel
-  const [zoom, setZoom] = useState(100);
+  const [opcoes, setOpcoes] = useState(opcoesSalvas);
+  const [dialogo, setDialogo] = useState(null); // caixa de diálogo aberta: { tipo, inicial }
+  const [corFonte, setCorFonte] = useState("#c00000"); // última cor usada nos botões divididos (como no Word)
+  const [corRealce, setCorRealce] = useState("#ffff00");
+  const [corSombreamento, setCorSombreamento] = useState("#d9d9d9");
+  const [ultimaBorda, setUltimaBorda] = useState("inferior");
+  const [mostrarTudo, setMostrarTudo] = useState(false); // ¶ marcas de parágrafo na tela
+  const [modelos, setModelosEstado] = useState(M.lerModelos); // modelos de peças (só neste navegador)
+  const [trechos, setTrechosEstado] = useState(M.lerTrechos); // banco de trechos (só neste navegador)
+  const selDialogo = useRef(null); // seleção do texto quando a caixa foi aberta
+  const corPaginaRef = useRef(null);
+  const [zoom, setZoom] = useState(() => opcoesSalvas().zoom || 100);
   const zoomRef = useRef(1);
   const [contagem, setContagem] = useState(false);
   const [mostrarQuebras, setMostrarQuebras] = useState(true);
-  const [mostrarGrade, setMostrarGrade] = useState(true);
+  const [mostrarGrade, setMostrarGrade] = useState(() => opcoesSalvas().grade !== false);
   const ultimaSelecao = useRef(null); // último ponto do texto onde o cursor esteve (a régua usa)
   const [areaAtiva, setAreaAtiva] = useState(null); // "cab" | "rod" enquanto o cabeçalho/rodapé está sendo editado
   const [mostrarRegua, setMostrarRegua] = useState(() => ler("editorTexto.regua", true));
   const [fundoEscuro, setFundoEscuro] = useState(() => ler("editorTexto.fundoEscuro", true));
+  const [paginasSeparadas, setPaginasSeparadas] = useState(() => ler("editorTexto.paginasSeparadas", true));
   const areaRef = useRef(null);
   const [autor, setAutor] = useState(() => ler("editorTexto.autor", ""));
   const [mostrarMarcas, setMostrarMarcas] = useState(true);
@@ -355,6 +608,7 @@ export default function EditorTexto() {
         insertUnorderedList: document.queryCommandState("insertUnorderedList"),
         insertOrderedList: document.queryCommandState("insertOrderedList"),
         bloco: (document.queryCommandValue("formatBlock") || "p").toLowerCase(),
+        ...formatoNoCursor(s),
       });
       // Página onde está o cursor
       if (s.rangeCount) {
@@ -373,8 +627,15 @@ export default function EditorTexto() {
   const quebrasRef = useRef([]);
   const medindo = useRef(false);
   const [faixas, setFaixas] = useState([]); // trechos em seção mais larga (fundo branco extra)
+  const [paginasInfo, setPaginasInfo] = useState([]); // [{ topo, H, orient }] de cada página (px)
+  const [linhasNum, setLinhasNum] = useState([]); // linhas de texto, para os números de linha
   const secaoRef = useRef({});
-  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0 };
+  const estiloPagRef = useRef(null); // CSS que separa as páginas na tela (ver textoPaginas.js)
+  const calcoRef = useRef(null); // completa a última folha até o fim
+  const separarPaginas = paginasSeparadas && !celular;
+  // Colunas na tela: no Layout de Impressão, nos navegadores que sabem montar colunas por página.
+  const colunasNaTela = separarPaginas && pagina.colunas?.n > 1 && suportaColunasNaTela();
+  secaoRef.current = { base: orientBase, H: alturaUtil, Houtra: (altOutra - m.sup - m.inf) * CM, larga: deltaSec > 0, separar: separarPaginas, G: (m.sup + m.inf) * CM + INTERVALO_PAGINAS, numLinhas: !!atual.numLinhas, colunas: colunasNaTela ? pagina.colunas : null };
 
   // Marca os parágrafos das seções na outra orientação (só para a tela; o .docx e o PDF
   // recalculam a partir das quebras de seção).
@@ -448,31 +709,22 @@ export default function EditorTexto() {
       const ed = editor.current;
       if (!ed) return;
       const sec = secaoRef.current;
-      let H = sec.H;
-      const lista = [];
-      const novasFaixas = [];
-      let faixa = null;
-      let inicio = 0;
-      for (const filho of ed.children) {
-        const topo = filho.offsetTop, fim = topo + filho.offsetHeight;
-        if (filho.matches("hr.secao")) {
-          // Quebra de seção: começa página nova, com a altura da orientação escolhida.
-          if (faixa) faixa.fim = topo;
-          faixa = null;
-          H = filho.dataset.orient === sec.base || (!filho.dataset.orient && sec.base === "retrato") ? sec.H : sec.Houtra;
-          if (sec.larga && filho.dataset.orient === "paisagem") novasFaixas.push((faixa = { topo: fim, fim }));
-          lista.push(fim); inicio = fim; continue;
-        }
-        if (faixa) faixa.fim = fim;
-        if (filho.tagName === "HR") { lista.push(fim); inicio = fim; continue; }
-        while (fim > inicio + H + 1) {
-          // Parágrafo curto que não cabe vai inteiro para a próxima página; longo é dividido.
-          const quebra = topo > inicio && fim - topo < 48 ? topo : inicio + H;
-          lista.push(quebra);
-          inicio = quebra;
-        }
-      }
+      const separar = sec.separar;
+      // Mantém a folha do mesmo tamanho enquanto mede, para a tela não pular.
+      const calco = calcoRef.current;
+      const rolagem = window.scrollY;
+      if (calco) calco.style.height = `${pagRef.current?.offsetHeight || 0}px`;
+      const res = separar && sec.colunas
+        ? paginarColunas(ed, { H: sec.H, G: sec.G, z: zoomRef.current || 1, n: sec.colunas.n, espacoCm: sec.colunas.espaco ?? 1.25, linha: !!sec.colunas.linha, CM, estilo: estiloPagRef.current })
+        : paginar(ed, { H: sec.H, Houtra: sec.Houtra, base: sec.base, G: separar ? sec.G : 0, z: zoomRef.current || 1, separar, estilo: estiloPagRef.current });
+      if (calco) calco.style.height = separar ? `${Math.max(0, res.altura - calco.offsetTop)}px` : "0px";
+      if (window.scrollY !== rolagem) window.scrollTo(window.scrollX, rolagem);
+      const novasFaixas = sec.larga ? res.paginas.filter((p) => p.orient !== sec.base && p.orient === "paisagem").map((p) => ({ topo: p.topo, fim: p.topo + p.H })) : [];
       setFaixas((a) => (JSON.stringify(a) === JSON.stringify(novasFaixas) ? a : novasFaixas));
+      setPaginasInfo((a) => (JSON.stringify(a) === JSON.stringify(res.paginas) ? a : res.paginas));
+      const nums = sec.numLinhas ? res.linhas : [];
+      setLinhasNum((a) => (JSON.stringify(a) === JSON.stringify(nums) ? a : nums));
+      const lista = res.quebras;
       quebrasRef.current = lista;
       atualizarSumarios(lista);
       setQuebras((a) => (a.length === lista.length && a.every((v, i) => Math.abs(v - lista[i]) < 1) ? a : lista));
@@ -480,7 +732,9 @@ export default function EditorTexto() {
   }
   const alturaUtilRef = useRef(alturaUtil);
   alturaUtilRef.current = alturaUtil;
-  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir]);
+  useLayoutEffect(() => { marcarSecoes(); medirPaginas(); }, [alturaUtil, largCm, m.esq, m.dir, m.sup, m.inf, separarPaginas, cssDoc, mostrarMarcas, zoom, !!atual.numLinhas, !!atual.hifenizar, colunasNaTela, pagina.colunas?.n, pagina.colunas?.espaco, !!pagina.colunas?.linha]);
+  // Fontes que terminam de carregar mudam a altura das linhas.
+  useEffect(() => { document.fonts?.ready.then(() => medirPaginas()); }, []);
 
   // Cabeçalho e rodapé (como no Word): só ficam editáveis com clique duplo na margem ou
   // pelo botão em Inserir; um clique simples ali leva ao texto.
@@ -543,11 +797,16 @@ export default function EditorTexto() {
   // HTML do editor sem marcas temporárias da tela (células selecionadas).
   const htmlLimpo = () => editor.current.innerHTML.replace(/ data-sel="1"/g, "");
 
+  // Com as folhas separadas, refazer as páginas a cada tecla quebraria o desfazer (Ctrl+Z
+  // voltaria letra por letra): enquanto a pessoa digita, as páginas são refeitas numa pausa.
+  const esperaPaginas = useRef(null);
   function salvarHtml() {
     prepararLayout();
     renumerarNotas();
     mudarDoc({ html: htmlLimpo() });
-    medirPaginas();
+    clearTimeout(esperaPaginas.current);
+    if (secaoRef.current.separar) esperaPaginas.current = setTimeout(medirPaginas, 400);
+    else medirPaginas();
   }
 
   function cmd(c, v = null) {
@@ -677,6 +936,44 @@ export default function EditorTexto() {
     salvarHtml();
   }
 
+  // Formatação do trecho no cursor e efeitos de fonte aplicados só no que mudou (como na caixa Fonte).
+  function formatoAtual() {
+    const el = elementoDoCursor(document.getSelection()) || ultimaSelecao.current?.startContainer?.parentElement;
+    return lerFonteDe(el && editor.current.contains(el) ? el : editor.current);
+  }
+  function efeitoFonte(patch) {
+    guardarSelecao();
+    const ini = formatoAtual();
+    aplicarFonte({ ...ini, ...patch }, ini);
+  }
+
+  // Estilo dos marcadores (Biblioteca de Marcadores): "" tira a lista.
+  function estiloMarcador(tipo) {
+    editor.current.focus();
+    const s = document.getSelection();
+    const ul = () => { const n = s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode); const u = n?.closest?.("ul"); return u && editor.current.contains(u) ? u : null; };
+    if (!tipo) { if (ul()) { document.execCommand("insertUnorderedList"); salvarHtml(); } return; }
+    if (!ul()) { document.execCommand("insertUnorderedList"); tirarListasDeParagrafos(); }
+    const u = ul();
+    if (!u) return;
+    if (tipo === "disco") u.removeAttribute("data-marca"); else u.dataset.marca = tipo;
+    salvarHtml();
+  }
+
+  // Classificar: põe os parágrafos selecionados em ordem alfabética (mesmo nível).
+  function classificar(sentido) {
+    editor.current.focus();
+    const lista = blocosSelecionados();
+    const pai = lista[0]?.parentElement;
+    const mesmos = lista.filter((el) => el.parentElement === pai && el.textContent.trim());
+    if (mesmos.length < 2) return setMsg("Selecione os parágrafos (ou itens da lista) que deseja colocar em ordem.");
+    const lugares = mesmos.map((el) => { const c = document.createComment(""); el.before(c); return c; });
+    const ordem = [...mesmos].sort((a, b) => sentido * a.textContent.trim().localeCompare(b.textContent.trim(), "pt-BR", { numeric: true, sensitivity: "base" }));
+    lugares.forEach((c, i) => c.replaceWith(ordem[i]));
+    salvarHtml();
+    setMsg(`${mesmos.length} parágrafos em ordem ${sentido > 0 ? "crescente" : "decrescente"}.`);
+  }
+
   // Bordas e sombreamento dos parágrafos selecionados.
   function bordaParagrafo(tipo) {
     editor.current.focus();
@@ -689,6 +986,8 @@ export default function EditorTexto() {
       el.style.padding = "";
       if (tipo === "inferior") { el.style.borderBottom = linha; el.style.paddingBottom = "2pt"; }
       if (tipo === "superior") { el.style.borderTop = linha; el.style.paddingTop = "2pt"; }
+      if (tipo === "esquerda") { el.style.borderLeft = linha; el.style.paddingLeft = "4pt"; }
+      if (tipo === "direita") { el.style.borderRight = linha; el.style.paddingRight = "4pt"; }
       if (tipo === "caixa") { el.style.border = linha; el.style.padding = "3pt 5pt"; }
     });
     salvarHtml();
@@ -791,12 +1090,199 @@ export default function EditorTexto() {
     salvarHtml();
   }
 
+  // ----- correção automática ao digitar (Arquivo › Opções) -----
+  const opcoesRef = useRef(opcoes);
+  opcoesRef.current = opcoes;
+  useEffect(() => {
+    const ed = editor.current;
+    if (!ed) return;
+    const ABREV = /(^|\s)(art|arts|inc|incs|al|fls?|n|nº|p|pp|pág|cf|ex|sr|sra|srs|dr|dra|drs|exmo|exma|ilmo|ilma|v|vs|etc|obs|min|des|proc|rel|cap|ss|res|ref|av|tel|doc|docs|jur|ed|sec|séc|par|pár|eg|ie|op|cit|id|ib|ibid|apud|s\.a|ltda|cia|prof|profa|esp|gab|of|ofs|resp|rec|ag|agr|emb|hc|ms|re|resp|adi|adpf|stf|stj|tst|tse|trf|tj|tjsp|oab|cpc|cpp|cc|cp|clt|cf|ctn|lc)\.\s+$/i;
+    const trocar = (apagar, texto) => {
+      const sl = document.getSelection();
+      for (let i = 0; i < apagar; i++) sl.modify("extend", "backward", "character");
+      document.execCommand("insertText", false, texto);
+    };
+    const antes = (sl) => {
+      const n = sl.anchorNode;
+      const bloco = (n.nodeType === 3 ? n.parentElement : n).closest(BLOCO_SEL) || ed;
+      const r = document.createRange();
+      r.setStart(bloco, 0);
+      r.setEnd(n, sl.anchorOffset);
+      return r.toString().replace(/\u200b/g, "");
+    };
+    const aoDigitar = (e) => {
+      if (!opcoesRef.current.autoCorrecao || e.inputType !== "insertText" || !e.data || e.data.length !== 1) return;
+      const sl = document.getSelection();
+      if (!sl.isCollapsed || !ed.contains(sl.anchorNode)) return;
+      const ch = e.data, t = antes(sl), ant = t.slice(-1);
+      let rep = null;
+      if (ch === '"') rep = [0, !ant || /[\s(\[{—–-]/.test(ant) ? "“" : "”"];
+      else if (ch === "'") rep = [0, !ant || /[\s(\[{—–-]/.test(ant) ? "‘" : "’"];
+      else if (ch === "-" && t.endsWith("-") && !t.endsWith("--")) rep = [1, "—"];
+      else if (ch === "." && t.endsWith("..")) rep = [2, "…"];
+      else if (/[a-zà-öø-ÿ]/.test(ch)) {
+        const inicio = t.trim() === "" || (/[.!?]\s+$/.test(t) && !ABREV.test(t) && !/(^|\s)(\d+|[a-z])\.\s+$/i.test(t));
+        if (inicio && !/^\s*[a-z]\)/i.test(t)) rep = [0, ch.toUpperCase()];
+      }
+      if (!rep) return;
+      e.preventDefault();
+      trocar(rep[0], rep[1]);
+    };
+    ed.addEventListener("beforeinput", aoDigitar);
+    return () => ed.removeEventListener("beforeinput", aoDigitar);
+  }, []);
+
+  // ----- caixas de diálogo (Parágrafo, Fonte, Configurar Página…) -----
+
+  function guardarSelecao() {
+    const sl = document.getSelection();
+    selDialogo.current = sl.rangeCount && editor.current.contains(sl.anchorNode) ? sl.getRangeAt(0).cloneRange() : ultimaSelecao.current?.cloneRange() || null;
+  }
+  function voltarSelecao() {
+    const r = selDialogo.current;
+    editor.current.focus({ preventScroll: true });
+    if (r && editor.current.contains(r.startContainer)) { const sl = document.getSelection(); sl.removeAllRanges(); sl.addRange(r); }
+    else voltarAoTexto();
+  }
+
+  function abrirParagrafo() {
+    guardarSelecao();
+    voltarSelecao();
+    const b = blocosSelecionados()[0];
+    if (!b) return setMsg("Clique no parágrafo (ou selecione o trecho) que deseja ajustar.");
+    setDialogo({ tipo: "paragrafo", inicial: lerParagrafoDe(b) });
+  }
+  function aplicarParagrafo(v, ini = dialogo?.inicial || {}) {
+    setDialogo(null);
+    voltarSelecao();
+    const lista = blocosSelecionados();
+    const mudou = (...ks) => ks.some((k) => v[k] !== ini[k]);
+    lista.forEach((el) => {
+      if (mudou("alinhamento")) el.style.textAlign = v.alinhamento;
+      if (mudou("esq", "especial", "por")) {
+        const ml = (v.esq || 0) + (v.especial === "deslocamento" ? v.por || 0 : 0);
+        el.style.marginLeft = `${+ml.toFixed(2)}cm`;
+        el.style.textIndent = v.especial === "primeira" ? `${v.por}cm` : v.especial === "deslocamento" ? `-${v.por}cm` : "0cm";
+      }
+      if (mudou("dir")) el.style.marginRight = `${v.dir}cm`;
+      if (mudou("antes")) el.style.marginTop = `${v.antes}pt`;
+      if (mudou("depois")) el.style.marginBottom = `${v.depois}pt`;
+      if (mudou("entre", "em")) {
+        if (v.entre === "minimo" || v.entre === "exato") { el.style.lineHeight = `${v.em}pt`; if (v.entre === "exato") el.dataset.entre = "exato"; else el.removeAttribute("data-entre"); }
+        else { el.style.lineHeight = v.entre === "multiplo" ? String(v.em) : v.entre; el.removeAttribute("data-entre"); }
+      }
+      if (mudou("manterProximo")) el.style.breakAfter = v.manterProximo ? "avoid" : "";
+      if (mudou("manterLinhas")) el.style.breakInside = v.manterLinhas ? "avoid" : "";
+      if (mudou("quebraAntes")) el.style.breakBefore = v.quebraAntes ? "page" : "";
+    });
+    setMsg("");
+    salvarHtml();
+  }
+  // "Definir como Padrão": vira o estilo Normal deste documento e o padrão dos próximos.
+  function padraoParagrafo(v) {
+    const normal = { ...estilos.normal, alinhamento: v.alinhamento, antes: v.antes, depois: v.depois, recuo: v.especial === "primeira" ? v.por : 0 };
+    if (["1", "1.15", "1.5", "2"].includes(v.entre)) normal.entrelinhas = Number(v.entre);
+    else if (v.entre === "multiplo") normal.entrelinhas = v.em;
+    mudarDoc({ estilos: { ...(atual.estilos || {}), normal } });
+    salvarOpcoes({ ...opcoes, padrao: { ...opcoes.padrao, alinhamento: normal.alinhamento, depois: normal.depois, recuo: normal.recuo, entrelinhas: normal.entrelinhas } });
+    setDialogo(null);
+    setMsg("Parágrafo padrão atualizado: vale para este documento (estilo Normal) e para os próximos.");
+  }
+
+  function abrirFonte() {
+    guardarSelecao();
+    const el = elementoDoCursor(document.getSelection()) || editor.current.querySelector("p");
+    setDialogo({ tipo: "fonte", inicial: lerFonteDe(el?.closest(".ed-texto") ? el : editor.current) });
+  }
+  // Envolve a seleção num <span> com a formatação escolhida (o que havia dentro deixa de valer).
+  function aplicarFonte(v, ini = dialogo?.inicial || {}) {
+    setDialogo(null);
+    voltarSelecao();
+    const sl = document.getSelection();
+    if (!sl.rangeCount) return;
+    if (sl.isCollapsed) { sl.modify("move", "backward", "word"); sl.modify("extend", "forward", "word"); }
+    if (sl.isCollapsed) return setMsg("Selecione o texto que deseja formatar.");
+    // Só o que mudou na caixa é aplicado; o resto da formatação do trecho continua.
+    const mudou = (...ks) => ks.some((k) => v[k] !== ini[k]);
+    const cEstilo = mudou("estilo"), cLinha = mudou("sublinhado", "corSublinhado", "tachado", "tachadoDuplo"), cPos = mudou("sobrescrito", "subscrito");
+    document.execCommand("styleWithCSS", false, false);
+    document.execCommand("fontSize", false, "7");
+    const novos = [];
+    editor.current.querySelectorAll('font[size="7"]').forEach((f) => {
+      const sp = document.createElement("span");
+      if (f.getAttribute("face") && !mudou("fonte")) sp.style.fontFamily = f.getAttribute("face");
+      if (f.getAttribute("color") && !mudou("cor")) sp.style.color = f.getAttribute("color");
+      sp.append(...f.childNodes);
+      f.replaceWith(sp);
+      const tirar = [cEstilo && "b,strong,i,em", cLinha && "u,s,strike", cPos && "sup:not(.nota),sub"].filter(Boolean).join(",");
+      if (tirar) sp.querySelectorAll(tirar).forEach((x) => { if (!x.className) x.replaceWith(...x.childNodes); });
+      const limpar = [mudou("fonte") && "fontFamily", mudou("tamanho") && "fontSize", cEstilo && "fontWeight", cEstilo && "fontStyle", mudou("cor") && "color", cLinha && "textDecoration", cLinha && "textDecorationLine", cLinha && "textDecorationStyle", cLinha && "textDecorationColor", mudou("versalete") && "fontVariant", mudou("maiusculas") && "textTransform", mudou("espacamento") && "letterSpacing", cPos && "verticalAlign"].filter(Boolean);
+      sp.querySelectorAll("[style]").forEach((x) => { limpar.forEach((k) => { x.style[k] = ""; }); if (!x.getAttribute("style")) x.removeAttribute("style"); });
+      sp.querySelectorAll("font").forEach((x) => { if (mudou("fonte")) x.removeAttribute("face"); if (mudou("cor")) x.removeAttribute("color"); });
+      const st = sp.style;
+      if (mudou("fonte")) st.fontFamily = v.fonte;
+      if (mudou("tamanho")) st.fontSize = `${v.tamanho}pt`;
+      if (cEstilo) { st.fontWeight = /negrito/i.test(v.estilo) ? "bold" : "normal"; st.fontStyle = /talico/.test(v.estilo) ? "italic" : "normal"; }
+      if (mudou("cor")) st.color = v.cor;
+      if (cLinha) {
+        const linhas = [v.sublinhado && "underline", (v.tachado || v.tachadoDuplo) && "line-through"].filter(Boolean);
+        st.textDecorationLine = linhas.length ? linhas.join(" ") : "none";
+        const estiloLinha = v.sublinhado === "duplo" || v.tachadoDuplo ? "double" : { pontilhado: "dotted", tracejado: "dashed", ondulado: "wavy" }[v.sublinhado];
+        if (estiloLinha) st.textDecorationStyle = estiloLinha;
+        if (v.sublinhado && v.corSublinhado) st.textDecorationColor = v.corSublinhado;
+      }
+      if (mudou("versalete")) st.fontVariant = v.versalete ? "small-caps" : "normal";
+      if (mudou("maiusculas")) st.textTransform = v.maiusculas ? "uppercase" : "none";
+      if (mudou("espacamento")) st.letterSpacing = v.espacamento ? `${v.espacamento}pt` : "normal";
+      if (cPos && (v.sobrescrito || v.subscrito)) { const x = document.createElement(v.sobrescrito ? "sup" : "sub"); x.append(...sp.childNodes); sp.appendChild(x); }
+      if (!sp.getAttribute("style")) sp.removeAttribute("style");
+      novos.push(sp);
+    });
+    if (novos.length) { const r = document.createRange(); r.setStartBefore(novos[0]); r.setEndAfter(novos[novos.length - 1]); sl.removeAllRanges(); sl.addRange(r); }
+    setMsg("");
+    salvarHtml();
+  }
+  function padraoFonte(v) {
+    const normal = { ...estilos.normal, fonte: v.fonte, tamanho: v.tamanho };
+    mudarDoc({ estilos: { ...(atual.estilos || {}), normal } });
+    salvarOpcoes({ ...opcoes, padrao: { ...opcoes.padrao, fonte: v.fonte, tamanho: v.tamanho } });
+    setDialogo(null);
+    setMsg(`Fonte padrão: ${v.fonte} ${String(v.tamanho).replace(".", ",")}. Vale para este documento (estilo Normal) e para os próximos.`);
+  }
+
+  function abrirPagina(aba = "margens") {
+    setDialogo({ tipo: "pagina", aba, inicial: { ...pagina, margens: { ...m }, primeiraDiferente: !!atual.primeiraDiferente, numPag: atual.numPag || "" } });
+  }
+  function aplicarPagina(v) {
+    setDialogo(null);
+    mudarDoc({ pagina: { ...pagina, tam: v.tam, orient: v.orient, margens: v.margens, alinhaVertical: v.alinhaVertical || "top" }, primeiraDiferente: !!v.primeiraDiferente, numPag: v.numPag || "" });
+  }
+  function padraoPagina(v) {
+    aplicarPagina(v);
+    salvarOpcoes({ ...opcoes, padrao: { ...opcoes.padrao, tam: v.tam, margens: v.margens } });
+    setMsg("Página padrão atualizada: os próximos documentos começam com este papel e estas margens.");
+  }
+
+  function salvarOpcoes(o) {
+    setOpcoes(o);
+    gravar("editorTexto.opcoes", o);
+  }
+  function aplicarOpcoes(o) {
+    setDialogo(null);
+    salvarOpcoes(o);
+    setAutor(o.autor); gravar("editorTexto.autor", o.autor);
+    setFundoEscuro(o.fundoEscuro); gravar("editorTexto.fundoEscuro", o.fundoEscuro);
+    setMostrarRegua(o.regua); gravar("editorTexto.regua", o.regua);
+    setPaginasSeparadas(o.paginasSeparadas); gravar("editorTexto.paginasSeparadas", o.paginasSeparadas);
+    setMostrarGrade(o.grade);
+  }
+
   function renomear(nome) {
     setDocs((ds) => ds.map((x) => (x.id === atualId ? { ...x, nome } : x)));
   }
 
   function criar(nome, extra) {
-    const n = novoDoc(nome, extra);
+    const n = novoDoc(nome, { ...docPadrao(opcoes), ...extra });
     setDocs((ds) => [n, ...ds]);
     setAtualId(n.id);
     return n;
@@ -815,6 +1301,125 @@ export default function EditorTexto() {
     const lista = resto.length ? resto : [novoDoc()];
     setDocs(lista);
     setAtualId(lista[0].id);
+  }
+
+  // ----- modelos de peças com campos «…» e banco de trechos -----
+
+  function setModelos(l) { setModelosEstado(l); if (!M.gravarModelos(l)) setMsg("Não deu para guardar os modelos: o espaço do navegador acabou."); }
+  function setTrechos(l) { setTrechosEstado(l); if (!M.gravarTrechos(l)) setMsg("Não deu para guardar os trechos: o espaço do navegador acabou."); }
+
+  // O documento como está agora (o texto do editor pode estar mais novo que o salvo).
+  const docAgora = () => ({ ...atual, html: htmlLimpo(), cabecalho: cab.current?.innerHTML ?? atual.cabecalho, rodape: rod.current?.innerHTML ?? atual.rodape });
+  const camposAgora = () => { const d = docAgora(); return M.camposDe(d.cabecalho1, d.cabecalho, d.html, d.rodape, d.rodape1, ...Object.values(d.notas || {})); };
+
+  function criarDeModelo(modelo, valores, nome) {
+    setDialogo(null);
+    const d = modelo.doc || {};
+    const extra = {};
+    for (const k of M.PARTES_MODELO) if (d[k] !== undefined) extra[k] = d[k];
+    for (const k of ["html", "cabecalho", "rodape", "cabecalho1", "rodape1"]) if (typeof extra[k] === "string") extra[k] = M.preencherHtml(extra[k], valores);
+    if (extra.notas) extra.notas = Object.fromEntries(Object.entries(extra.notas).map(([k, v]) => [k, M.preencherHtml(v, valores)]));
+    if (!extra.html) extra.html = "<p><br></p>";
+    criar(nome, extra);
+    const faltam = M.camposDe(extra.cabecalho, extra.html, extra.rodape).length;
+    setMsg(faltam ? `Documento criado a partir do modelo. Faltam ${faltam} campo(s) «…»: use Inserir › Preencher Campos.` : "Documento criado a partir do modelo.");
+  }
+
+  function salvarComoModelo({ nome, categoria }, existente) {
+    setDialogo(null);
+    const d = docAgora();
+    const doc = {};
+    for (const k of M.PARTES_MODELO) if (d[k] !== undefined) doc[k] = d[k];
+    const modelo = { id: existente?.id || Date.now().toString(36), nome, categoria, doc, atualizado: Date.now() };
+    setModelos([modelo, ...modelos.filter((m) => m.id !== modelo.id)]);
+    setMsg(`Modelo "${nome}" ${existente ? "atualizado" : "salvo"}. Para usar: Arquivo › Novo de Modelo.`);
+  }
+
+  function abrirCampo() { guardarSelecao(); setDialogo({ tipo: "campo", usados: camposAgora() }); }
+  function inserirCampo(nome) {
+    setDialogo(null);
+    voltarSelecao();
+    cmd("insertText", `«${nome}»`);
+  }
+
+  function preencherCampos(valores) {
+    setDialogo(null);
+    let n = M.preencherNoDom(editor.current, valores);
+    for (const area of [cab.current, rod.current]) if (area) n += M.preencherNoDom(area, valores);
+    const patch = { html: htmlLimpo(), cabecalho: cab.current?.innerHTML ?? "", rodape: rod.current?.innerHTML ?? "" };
+    for (const k of ["cabecalho1", "rodape1"]) if (atual[k]) patch[k] = M.preencherHtml(atual[k], valores);
+    if (atual.notas) patch.notas = Object.fromEntries(Object.entries(atual.notas).map(([k, v]) => [k, M.preencherHtml(v, valores)]));
+    mudarDoc(patch);
+    salvarHtml();
+    setMsg(n ? `${n} campo(s) preenchido(s).` : "Nenhum campo foi alterado.");
+  }
+
+  // Põe parágrafos inteiros (citação, tese) no ponto do cursor. O insertHTML do Chrome junta o
+  // primeiro parágrafo ao de onde está o cursor; aqui o parágrafo é dividido e os blocos entram
+  // entre as duas metades (ou antes/depois dele, ou no lugar dele se estiver vazio).
+  function inserirBlocos(html) {
+    const ed = editor.current;
+    const sl = document.getSelection();
+    const r = sl.rangeCount && ed.contains(sl.anchorNode) ? sl.getRangeAt(0) : null;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = html;
+    const nos = [...tmp.childNodes];
+    if (!nos.length) return;
+    const vazio = (rg) => !rg.toString().trim() && !rg.cloneContents().querySelector?.("img,table,sup.nota");
+    let bloco = null;
+    if (r) {
+      r.deleteContents();
+      bloco = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
+      while (bloco && bloco.parentNode !== ed) bloco = bloco.parentNode;
+    }
+    if (!bloco) ed.append(...nos);
+    else if (!/^(P|H[1-6]|BLOCKQUOTE|DIV)$/.test(bloco.tagName)) bloco.after(...nos);
+    else {
+      const antes = document.createRange(); antes.selectNodeContents(bloco); antes.setEnd(r.startContainer, r.startOffset);
+      const depois = document.createRange(); depois.selectNodeContents(bloco); depois.setStart(r.startContainer, r.startOffset);
+      if (vazio(antes) && vazio(depois)) bloco.replaceWith(...nos);
+      else if (vazio(depois)) bloco.after(...nos);
+      else if (vazio(antes)) bloco.before(...nos);
+      else { const resto = bloco.cloneNode(false); resto.removeAttribute("id"); resto.append(depois.extractContents()); bloco.after(resto); bloco.after(...nos); }
+    }
+    const ultimo = nos[nos.length - 1];
+    let alvo = ultimo.nextElementSibling;
+    if (!alvo) { alvo = document.createElement("p"); alvo.innerHTML = "<br>"; ultimo.after(alvo); }
+    const c = document.createRange(); c.selectNodeContents(alvo); c.collapse(true);
+    ed.focus({ preventScroll: true }); sl.removeAllRanges(); sl.addRange(c);
+    salvarHtml();
+  }
+
+  function abrirTrechos() { guardarSelecao(); setDialogo({ tipo: "trechos" }); }
+  function inserirTrecho(t) {
+    setDialogo(null);
+    voltarSelecao();
+    inserirBlocos(M.htmlDoTrecho(t));
+    setMsg(`Trecho "${t.titulo}" inserido.`);
+  }
+  function abrirSalvarTrecho() {
+    guardarSelecao();
+    const r = selDialogo.current;
+    let html = "";
+    if (r && !r.collapsed) {
+      const div = document.createElement("div");
+      div.appendChild(r.cloneContents());
+      div.querySelectorAll("del.rev").forEach((x) => x.remove());
+      div.querySelectorAll("ins.rev").forEach((x) => x.replaceWith(...x.childNodes));
+      div.querySelectorAll("[data-sel]").forEach((x) => x.removeAttribute("data-sel"));
+      html = sanitizar(div.innerHTML);
+      if (!/<(p|div|h[1-6]|li|blockquote)[\s>]/i.test(html)) html = `<p>${html}</p>`;
+      html = html.replace(/<blockquote[^>]*>|<\/blockquote>/gi, "");
+    }
+    if (!html.replace(/<[^>]+>/g, "").trim()) return setMsg("Selecione no documento o trecho que deseja guardar (uma ementa, um artigo de lei, um parágrafo de tese) e clique em Salvar Trecho.");
+    setDialogo({ tipo: "salvarTrecho", inicial: { html } });
+  }
+  function salvarTrecho(t) {
+    const novo = { ...t, id: t.id || Date.now().toString(36), atualizado: Date.now() };
+    setTrechos([novo, ...trechos.filter((x) => x.id !== novo.id)]);
+    if (t.id) setDialogo({ tipo: "trechos" });
+    else { setDialogo(null); voltarSelecao(); }
+    setMsg(`Trecho "${novo.titulo}" ${t.id ? "atualizado" : "guardado no banco de trechos"}.`);
   }
 
   // ----- revisão: autor, controle de alterações, comentários -----
@@ -1308,6 +1913,30 @@ export default function EditorTexto() {
   // notas no pé da própria página e sumário com os números de página exatos.
   // Página de impressão (HTML completo, sem scripts) usada pela janela de impressão e pelo
   // PDF gerado no servidor. `fontes` é o CSS das fontes (com endereços ou já embutidas).
+  // Roda na página montada pelo paged.js (impressão, PDF e visualização): números de linha.
+  function scriptDepoisDePaginar() {
+    const op = atual.numLinhas ? { cada: atual.numLinhas.cada || 1, reinicia: atual.numLinhas.reinicia || "pagina", colunas: pagina.colunas?.n > 1 ? pagina.colunas.n : 1 } : null;
+    return `<script>window.__depoisDePaginar = function () { (${numerarLinhasPaginadas.toString()})(document, ${JSON.stringify(op)}); };<\/script>`;
+  }
+
+  // Design e Layout na impressão/PDF: cor da página, marca d'água, bordas, colunas e hifenização.
+  function cssDesignImpressao() {
+    let css = "html { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .pagedjs_sheet { position: relative; z-index: 0; }";
+    if (atual.corPagina) css += ` .pagedjs_sheet { background: ${atual.corPagina}; }`;
+    const mk = atual.marcaDagua;
+    if (mk?.texto) {
+      const diag = mk.layout === "horizontal" ? largCm * 0.8 : Math.hypot(largCm, altCm) * 0.62;
+      const tam = Math.min(120, (diag * 28.35) / (Math.max(3, mk.texto.length) * 0.6));
+      css += ` .pagedjs_sheet::before { content: ${JSON.stringify(mk.texto)}; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(${mk.layout === "horizontal" ? 0 : -45}deg); font: ${tam.toFixed(0)}pt '${(mk.fonte || "Arial").replace(/'/g, "")}', sans-serif; color: ${mk.cor || "#c0c0c0"}; opacity: ${mk.semitransparente === false ? 1 : 0.5}; white-space: nowrap; z-index: -1; pointer-events: none; }`;
+    }
+    const bp = atual.bordaPagina;
+    if (bp) css += ` .pagedjs_sheet::after { content: ""; position: absolute; inset: ${bp.distancia ?? 24}pt; border: ${bp.estilo === "double" ? Math.max(2.25, bp.largura * 2.2) : bp.largura}pt ${bp.estilo} ${bp.cor}; pointer-events: none; z-index: 1; }`;
+    if (atual.hifenizar) css += " .ed-texto { hyphens: auto; -webkit-hyphens: auto; }";
+    const col = pagina.colunas;
+    if (col?.n > 1) css += ` .ed-texto { column-count: ${col.n}; column-gap: ${col.espaco ?? 1.25}cm; ${col.linha ? "column-rule: 0.75pt solid #000;" : ""} }`;
+    return css;
+  }
+
   function montarImpressao(fontes = CSS_FONTES.replace(/url\("\//g, `url("${location.origin}/`)) {
     const fonteN = `'${estilos.normal.fonte}', sans-serif`;
     // Corpo: notas viram notas de rodapé do paged.js; sumário aponta para os títulos.
@@ -1399,12 +2028,13 @@ export default function EditorTexto() {
         .sumario { border: 0; padding: 0; } .sumario a.sum-pag { color: inherit; text-decoration: none; }
         .sumario a.sum-pag::after { content: target-counter(attr(href), page); }
         .ed-texto hr { break-after: page; border: 0; margin: 0; }
+        ${cssDesignImpressao()}
         ${comMarcas ? `.ed-texto del.rev { display: inline; text-decoration: line-through; } .ed-texto ins.rev { text-decoration: underline; }
           ${R.cssAutores(autoresRev)}
           .ed-texto span.coment { background: #fff1c2; } .com-ref { font-size: 7pt; color: #9a6e1e; vertical-align: super; line-height: 0; }
           .lista-com { margin-top: 18pt; border-top: 0.75pt solid #999; padding-top: 4pt; font: 9pt/1.3 ${fonteN}; }
           .lista-com p { margin: 0 0 4pt; text-indent: 0; text-align: left; } .lista-com .lista-com-titulo { font-weight: bold; }` : ""}
-      </style></head><body>
+      </style>${scriptDepoisDePaginar()}</head><body>
       ${comSecoes ? "" : areas}
       <div class="ed-texto">${corpo.innerHTML}</div>
       </body></html>`;
@@ -1442,6 +2072,7 @@ export default function EditorTexto() {
       try {
         await w.document.fonts.ready;
         const fluxo = await w.PagedPolyfill.preview();
+        w.__depoisDePaginar?.();
         w.prontoParaImprimir(fluxo.total);
       } catch (err) {
         w.document.body.insertAdjacentHTML("afterbegin", `<p style="color:#fff;font:14px sans-serif;padding:16px">Não foi possível montar as páginas (${esc(err.message)}).</p>`);
@@ -1465,7 +2096,7 @@ export default function EditorTexto() {
       const extras = await fontesSubstitutas(montada.html);
       const html = montada.html.replace("/*FONTES*/", () => fontes + extras);
       const scripts = `<script>window.PagedConfig = { auto: false };</script><script>${polyfill.replace(/<\/script/gi, "<\\/script")}</script>
-        <script>(async () => { try { await document.fonts.ready; const f = await PagedPolyfill.preview();
+        <script>(async () => { try { await document.fonts.ready; const f = await PagedPolyfill.preview(); if (window.__depoisDePaginar) window.__depoisDePaginar();
           document.head.insertAdjacentHTML("beforeend", ${JSON.stringify(cssOutra)}); window.__paginas = f.total; window.__pdfPronto = true;
         } catch (e) { window.__pdfErro = String((e && e.message) || e); } })();</script>`;
       // Função no replace: o texto do paged.js tem "$&" e afins, que o replace interpretaria.
@@ -1731,6 +2362,7 @@ export default function EditorTexto() {
       }[e.shiftKey && (k === "." || k === ",") ? (k === "." ? ">" : "<") : k];
       if (acao && !(e.shiftKey && /^[ejrl]$/.test(k))) { e.preventDefault(); return acao(); }
     }
+    if (e.shiftKey && (k === "8" || k === "*")) { e.preventDefault(); return setMostrarTudo((x) => !x); }
     if (k === "s") { e.preventDefault(); salvarDocx(e.shiftKey); }
     if (k === "p") { e.preventDefault(); imprimir(); }
     if (k === "f") { e.preventDefault(); abrirBusca(false); }
@@ -1740,21 +2372,25 @@ export default function EditorTexto() {
 
   const arquivoAtual = atual.arquivo && (arquivos.current.get(atual.id)?.name || atual.arquivo);
   const palavras = (atual.html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").match(/\S+/g) || []).length;
+  const camposPendentes = new Set([atual.cabecalho, atual.html, atual.rodape].join(" ").replace(/<[^>]+>/g, "").match(/«[^«»\n]{1,80}»/g) || []).size;
   const totalPag = quebras.length + 1;
-  const textoNumero = { direita: "1", centro: "1", xdey: `Página 1 de ${totalPag}` }[atual.numPag];
+  const numeroDaPagina = (n) => ({ direita: String(n), centro: String(n), xdey: `Página ${n} de ${totalPag}` })[atual.numPag];
+  // Na folha contínua o rodapé de baixo representa todas as páginas; com as folhas separadas, é o da última.
+  const textoNumero = numeroDaPagina(separarPaginas ? totalPag : 1);
 
   return (
     <div style={{ fontFamily: FONTE_UI, borderRadius: 10, boxShadow: "0 2px 14px rgba(0,0,0,0.18)" }} onKeyDown={teclas}>
-      <style>{CSS_FONTES + CSS_PAGINA + CSS_LISTAS + cssDoc + CSS_TELA + cssSecoes + cssRevisao + (mostrarGrade ? "" : ".ed-texto td, .ed-texto th { outline: none; }")}</style>
+      <style ref={estiloPagRef} />
+      <style>{CSS_FONTES + CSS_SUBSTITUTAS + CSS_PAGINA + CSS_LISTAS + cssDoc + CSS_TELA + cssSecoes + cssRevisao + (mostrarGrade ? "" : ".ed-texto td, .ed-texto th { outline: none; }")}</style>
       <input ref={arquivo} type="file" accept=".docx,.txt,.md,.html,.htm" onChange={abrirArquivo} style={{ display: "none" }} />
       <input ref={arquivoImg} type="file" accept="image/png,image/jpeg,image/gif,image/bmp" onChange={inserirImagem} style={{ display: "none" }} />
 
       {/* Barra de título (como a do Word, nas cores do app) */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: COR_TITULO, color: "#fff", padding: "6px 10px", borderRadius: "10px 10px 0 0" }}
         onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
-        <button style={sRapido} onClick={() => salvarDocx(false)} title={arquivoAtual ? `Salvar em "${arquivoAtual}" (Ctrl+S)` : "Salvar (Ctrl+S)"}>💾</button>
-        <button style={sRapido} onClick={() => (atual.controlar ? desfazerControle() : cmd("undo"))} title="Desfazer (Ctrl+Z)">↶</button>
-        <button style={sRapido} onClick={() => cmd("redo")} title="Refazer (Ctrl+Y)">↷</button>
+        <button style={sRapido} onClick={() => salvarDocx(false)} title={arquivoAtual ? `Salvar em "${arquivoAtual}" (Ctrl+S)` : "Salvar (Ctrl+S)"}><IconeBarra d="M3 3h11l3 3v11H3zM6 3v5h7V3M6 17v-6h8v6" /></button>
+        <button style={sRapido} onClick={() => (atual.controlar ? desfazerControle() : cmd("undo"))} title="Desfazer (Ctrl+Z)"><IconeBarra d="M7 4L3 8l4 4M3 8h9a5 5 0 0 1 0 10H9" /></button>
+        <button style={sRapido} onClick={() => cmd("redo")} title="Refazer (Ctrl+Y)"><IconeBarra d="M13 4l4 4-4 4M17 8H8a5 5 0 0 0 0 10h3" /></button>
         <span style={{ width: 1, height: 18, background: "rgba(255,255,255,0.3)" }} />
         <input value={atual.nome} onChange={(e) => renomear(e.target.value)} placeholder="Nome do documento" title="Nome do documento"
           style={{ flex: "1 1 200px", minWidth: 140, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 4, color: "#fff", padding: "4px 8px", fontSize: 13, textAlign: "center", fontFamily: FONTE_UI }} />
@@ -1768,32 +2404,57 @@ export default function EditorTexto() {
       </div>
 
       {/* Abas da faixa de opções */}
-      <div style={{ display: "flex", gap: 2, background: COR_ABAS, padding: "0 6px", overflowX: "auto", flexWrap: celular ? "wrap" : "nowrap", fontFamily: FONTE_UI }}>
+      <div style={{ display: "flex", gap: 2, background: COR_ABAS, padding: "0 6px", overflowX: "auto", flexWrap: "nowrap", fontFamily: FONTE_UI }}>
         {ABAS.map(([id, rot]) => (
-          <button key={id} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (id === abaFaixa) setFaixaRecolhida((r) => !r); else { setAbaFaixa(id); setFaixaRecolhida(false); } }}
-            title={id === abaFaixa ? (faixaRecolhida ? "Mostrar as opções" : "Esconder as opções (toque de novo para mostrar)") : undefined}
+          <button key={id} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (id !== abaFaixa) { setAbaFaixa(id); setFaixaRecolhida(false); } else if (celular || faixaRecolhida) setFaixaRecolhida((r) => !r); }}
+            onDoubleClick={() => { if (!celular) setFaixaRecolhida((r) => !r); }}
+            title={id === abaFaixa ? (faixaRecolhida ? "Mostrar as opções" : celular ? "Esconder as opções (toque de novo para mostrar)" : "Clique duas vezes para esconder as opções") : undefined}
             style={{ border: 0, padding: celular ? "9px 10px" : "7px 14px", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", fontFamily: FONTE_UI,
               background: id === "arquivo" ? GOLD : abaFaixa === id ? COR_FAIXA : "transparent", color: id === "arquivo" ? "#fff" : abaFaixa === id ? GOLD : "#3a3a3a",
               fontWeight: abaFaixa === id ? 600 : 400, borderRadius: "4px 4px 0 0", borderBottom: abaFaixa === id && id !== "arquivo" ? `2px solid ${GOLD}` : "2px solid transparent" }}>{rot}</button>
         ))}
       </div>
 
+      {/* Celular com a faixa recolhida: os botões mais usados numa linha só */}
+      {celular && faixaRecolhida && (
+        <div style={{ display: "flex", gap: 2, alignItems: "center", overflowX: "auto", background: COR_FAIXA, borderBottom: "1px solid #d8d2c4", padding: "3px 4px" }}
+          onMouseDown={(e) => { if (e.target.closest("button")) e.preventDefault(); }}>
+          <Btn icone={<b>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito" />
+          <Btn icone={<i>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico" />
+          <Btn icone={<u>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado" />
+          <span style={sSep} />
+          <Btn icone="@esquerda" onClick={() => cmd("justifyLeft")} title="Alinhar à esquerda" />
+          <Btn icone="@centro" onClick={() => cmd("justifyCenter")} title="Centralizar" />
+          <Btn icone="@justificar" onClick={() => cmd("justifyFull")} title="Justificar" />
+          <span style={sSep} />
+          <Btn icone="@marcadores" ativo={estado.insertUnorderedList} onClick={() => cmd("insertUnorderedList")} title="Marcadores" />
+          <Btn icone="@numeracao" ativo={estado.insertOrderedList} onClick={() => cmd("insertOrderedList")} title="Numeração" />
+          <span style={{ flex: 1 }} />
+          <button onClick={() => setFaixaRecolhida(false)} style={{ ...sBotao(false), height: 28, fontSize: 12 }}>Mais opções ▾</button>
+        </div>
+      )}
+
       {/* Faixa de opções */}
-      <div style={{ display: "flex", alignItems: "stretch", flexWrap: "wrap", background: COR_FAIXA, borderBottom: "1px solid #d8d2c4", padding: "4px 4px 0", position: celular ? "static" : "sticky", top: 0, zIndex: 5, fontFamily: FONTE_UI, minHeight: faixaRecolhida ? 0 : 92, ...(faixaRecolhida ? { display: "none" } : {}) }}
+      <div style={{ display: "flex", alignItems: "stretch", flexWrap: celular ? "nowrap" : "wrap", overflowX: celular ? "auto" : "visible", background: COR_FAIXA, borderBottom: "1px solid #d8d2c4", padding: "4px 4px 0", position: celular ? "static" : "sticky", top: 0, zIndex: 5, fontFamily: FONTE_UI, minHeight: faixaRecolhida ? 0 : 92, ...(faixaRecolhida ? { display: "none" } : {}) }}
         onMouseDown={(e) => { if (e.target.closest("select")) return; if (e.target.closest("button") || e.target.closest("[data-sem-foco]")) e.preventDefault(); }}>
         {abaFaixa === "arquivo" && <>
           <Grupo titulo="Documento">
-            <Btn grande icone="＋" rotulo="Novo" onClick={() => criar()} />
-            <Btn grande icone="📂" rotulo="Abrir" onClick={abrir} title="Abrir .docx, .txt ou .html do computador" />
-            <Btn grande icone="💾" rotulo="Salvar" onClick={() => salvarDocx(false)} title={arquivoAtual ? `Gravar em "${arquivoAtual}" (Ctrl+S)` : "Salvar em Word (.docx) (Ctrl+S)"} />
-            <Btn grande icone="🗂" rotulo="Salvar como" onClick={() => salvarDocx(true)} title="Salvar uma cópia em outro arquivo (Ctrl+Shift+S)" />
+            <Btn grande icone="@novo" rotulo="Novo" onClick={() => criar()} />
+            <Btn grande icone="@modelo" rotulo="Novo de Modelo" onClick={() => setDialogo({ tipo: "modelos" })} title="Criar um documento a partir de um modelo de peça, preenchendo os campos (cliente, processo, vara…) de uma vez" />
+            <Btn grande icone="@abrir" rotulo="Abrir" onClick={abrir} title="Abrir .docx, .txt ou .html do computador" />
+            <Btn grande icone="@salvar" rotulo="Salvar" onClick={() => salvarDocx(false)} title={arquivoAtual ? `Gravar em "${arquivoAtual}" (Ctrl+S)` : "Salvar em Word (.docx) (Ctrl+S)"} />
+            <Btn grande icone="@salvarComo" rotulo="Salvar como" onClick={() => salvarDocx(true)} title="Salvar uma cópia em outro arquivo (Ctrl+Shift+S)" />
+          </Grupo>
+          <Grupo titulo="Modelos">
+            <Btn grande icone="@salvarModelo" rotulo="Salvar como Modelo" onClick={() => setDialogo({ tipo: "salvarModelo", doc: docAgora() })} title="Guardar este documento como modelo de peça (os campos «…» são perguntados ao usar)" />
           </Grupo>
           <Grupo titulo="Imprimir">
-            <Btn grande icone="📄" rotulo={gerandoPdf ? "Gerando…" : "Exportar PDF"} onClick={exportarPdf} title="Gera e baixa o PDF com as páginas como no Word (cabeçalho, rodapé, notas e números de página)" />
-            <Btn grande icone="🖨" rotulo="Imprimir" onClick={() => imprimir()} title="Ctrl+P" />
+            <Btn grande icone="@pdf" rotulo={gerandoPdf ? "Gerando…" : "Exportar PDF"} onClick={exportarPdf} title="Gera e baixa o PDF com as páginas como no Word (cabeçalho, rodapé, notas e números de página)" />
+            <Btn grande icone="@imprimir" rotulo="Imprimir" onClick={() => imprimir()} title="Ctrl+P" />
           </Grupo>
           <Grupo titulo="Gerenciar">
-            <Btn grande icone="🗑" rotulo="Excluir" onClick={excluir} title="Excluir este documento do navegador" />
+            <Btn grande icone="@excluir" rotulo="Excluir" onClick={excluir} title="Excluir este documento do navegador" />
+            <Btn grande icone="@opcoes" rotulo="Opções" onClick={() => setDialogo({ tipo: "opcoes" })} title="Seu nome, padrões dos documentos novos, correção automática e exibição" />
           </Grupo>
           <div style={{ fontSize: 12, color: "#666", alignSelf: "center", padding: "0 12px", maxWidth: 420 }}>
             {arquivoAtual ? <>Ligado ao arquivo <b>{arquivoAtual}</b>: Salvar grava nele mesmo.</>
@@ -1804,66 +2465,123 @@ export default function EditorTexto() {
 
         {abaFaixa === "inicio" && <>
           <Grupo titulo="Transferência">
-            <Btn grande icone="📋" rotulo="Colar" onClick={colar} title="Colar como texto (Ctrl+V cola mantendo a formatação)" />
+            <Btn grande icone="@colar" rotulo="Colar" onClick={colar} title="Colar como texto (Ctrl+V cola mantendo a formatação)" />
             <div style={sColuna}>
-              <Btn icone="🖌" ativo={!!pincel} onClick={pegarFormato} title="Pincel de formatação: copia a formatação do trecho onde está o cursor para o próximo texto que você selecionar (Esc cancela)" />
-              <Btn icone="✂" onClick={() => cmd("cut")} title="Recortar (Ctrl+X)" />
-              <Btn icone="⧉" onClick={() => cmd("copy")} title="Copiar (Ctrl+C)" />
+              <Btn icone="@pincel" ativo={!!pincel} onClick={pegarFormato} title="Pincel de formatação: copia a formatação do trecho onde está o cursor para o próximo texto que você selecionar (Esc cancela)" />
+              <Btn icone="@recortar" onClick={() => cmd("cut")} title="Recortar (Ctrl+X)" />
+              <Btn icone="@copiar" onClick={() => cmd("copy")} title="Copiar (Ctrl+C)" />
             </div>
           </Grupo>
-          <Grupo titulo="Fonte">
+          <Grupo titulo="Fonte" abrir={abrirFonte} dica="Fonte: estilo, efeitos e espaçamento entre caracteres">
             <div style={sColuna}>
               <div style={sLinha}>
-                <select data-sem-foco style={{ ...sSelect, width: 118 }} defaultValue="" onChange={(e) => { cmd("fontName", e.target.value); e.target.value = ""; }} title="Fonte">
-                  <option value="" disabled>{estilos.normal.fonte}</option>
-                  {FONTES.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                <select data-sem-foco style={{ ...sSelect, width: 128 }} value={estado.fonte || estilos.normal.fonte} onChange={(e) => cmd("fontName", e.target.value)} title="Fonte">
+                  {[...new Set([estado.fonte || estilos.normal.fonte, ...FONTES])].map((f) => <option key={f} value={f} style={{ fontFamily: `'${f}'` }}>{f}</option>)}
                 </select>
-                <select data-sem-foco style={{ ...sSelect, width: 56 }} defaultValue="" onChange={(e) => { aplicarTamanho(e.target.value); e.target.value = ""; }} title="Tamanho da fonte (pt)">
-                  <option value="" disabled>{estilos.normal.tamanho}</option>
-                  {TAMANHOS.map((pt) => <option key={pt} value={pt}>{String(pt).replace(".", ",")}</option>)}
+                <select data-sem-foco style={{ ...sSelect, width: 56 }} value={String(estado.tamanho || estilos.normal.tamanho)} onChange={(e) => aplicarTamanho(e.target.value)} title="Tamanho da fonte (pt)">
+                  {[...new Set([estado.tamanho || estilos.normal.tamanho, ...TAMANHOS])].sort((a, b) => a - b).map((pt) => <option key={pt} value={String(pt)}>{String(pt).replace(".", ",")}</option>)}
                 </select>
-                <Btn icone="A⁺" onClick={() => tamanhoRelativo(1)} title="Aumentar fonte (Ctrl+])" />
-                <Btn icone="A⁻" onClick={() => tamanhoRelativo(-1)} title="Diminuir fonte (Ctrl+[)" />
-                <Menu icone="Aa" title="Maiúsculas e minúsculas" itens={[["Primeira letra da frase maiúscula", () => trocarCaixa("frase")], ["minúsculas", () => trocarCaixa("min")], ["MAIÚSCULAS", () => trocarCaixa("mai")], ["Colocar Cada Palavra Em Maiúscula", () => trocarCaixa("palavras")]]} />
-                <Btn icone="⌫" onClick={() => cmd("removeFormat")} title="Limpar formatação" />
+                <Btn icone="@maiorFonte" onClick={() => tamanhoRelativo(1)} title="Aumentar fonte (Ctrl+])" />
+                <Btn icone="@menorFonte" onClick={() => tamanhoRelativo(-1)} title="Diminuir fonte (Ctrl+[)" />
+                <span style={sSepFaixa} />
+                <Menu icone="@caixa" title="Maiúsculas e minúsculas" itens={[["Primeira letra da frase maiúscula", () => trocarCaixa("frase")], ["minúsculas", () => trocarCaixa("min")], ["MAIÚSCULAS", () => trocarCaixa("mai")], ["Colocar Cada Palavra Em Maiúscula", () => trocarCaixa("palavras")]]} />
+                <span style={sSepFaixa} />
+                <Btn icone="@limpar" onClick={() => cmd("removeFormat")} title="Limpar Toda a Formatação" />
               </div>
               <div style={sLinha}>
-                <Btn icone={<b>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
-                <Btn icone={<i>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
-                <Btn icone={<u>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" />
-                <Btn icone={<s>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
-                <Btn icone={<span>x<sub>2</sub></span>} ativo={estado.subscript} onClick={() => cmd("subscript")} title="Subscrito" />
-                <Btn icone={<span>x<sup>2</sup></span>} ativo={estado.superscript} onClick={() => cmd("superscript")} title="Sobrescrito" />
-                <label style={sCor} title="Cor da fonte">A<input type="color" onChange={(e) => cmd("foreColor", e.target.value)} style={sInputCor} /></label>
-                <label style={sCor} title="Cor do realce do texto">🖍<input type="color" defaultValue="#ffff00" onChange={(e) => cmd("hiliteColor", e.target.value)} style={sInputCor} /></label>
+                <Btn icone={<b style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>N</b>} ativo={estado.bold} onClick={() => cmd("bold")} title="Negrito (Ctrl+B)" />
+                <Btn icone={<i style={{ fontFamily: "Georgia, serif" }}>I</i>} ativo={estado.italic} onClick={() => cmd("italic")} title="Itálico (Ctrl+I)" />
+                <Dividido icone={<u style={{ fontFamily: "'Segoe UI', Arial, sans-serif" }}>S</u>} ativo={estado.underline} onClick={() => cmd("underline")} title="Sublinhado (Ctrl+U)" tituloSeta="Tipo de sublinhado" largMin={190} itens={[
+                  ...[["simples", "solid"], ["duplo", "double"], ["pontilhado", "dotted"], ["tracejado", "dashed"], ["ondulado", "wavy"]].map(([t, css]) => [<span style={{ display: "inline-block", width: 150, height: 12, borderBottom: css === "wavy" || css === "double" ? 0 : `2px ${css} #333`, textDecoration: css === "wavy" || css === "double" ? `underline ${css} #333` : "none", textDecorationThickness: 1.5, color: "transparent" }}>{css === "wavy" || css === "double" ? " ".repeat(40) : ""}</span>, () => efeitoFonte({ sublinhado: t })]),
+                  null, ["Mais Sublinhados…", abrirFonte],
+                ]} />
+                <Btn icone={<s style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 13 }}>ab</s>} ativo={estado.strikeThrough} onClick={() => cmd("strikeThrough")} title="Tachado" />
+                <Btn icone={<span style={{ fontSize: 13 }}>x<sub style={{ fontSize: 9, color: GOLD }}>2</sub></span>} ativo={estado.subscript} onClick={() => cmd("subscript")} title="Subscrito" />
+                <Btn icone={<span style={{ fontSize: 13 }}>x<sup style={{ fontSize: 9, color: GOLD }}>2</sup></span>} ativo={estado.superscript} onClick={() => cmd("superscript")} title="Sobrescrito" />
+                <span style={sSepFaixa} />
+                <Menu icone="@efeitosTexto" title="Efeitos de Texto e Tipografia" largMin={230} itens={[
+                  { titulo: "Efeitos de Texto" },
+                  [<span style={{ fontVariant: "small-caps" }}>Versalete</span>, () => efeitoFonte({ versalete: !formatoAtual().versalete })],
+                  [<span>TODAS EM MAIÚSCULAS</span>, () => efeitoFonte({ maiusculas: !formatoAtual().maiusculas })],
+                  [<span style={{ textDecoration: "line-through double" }}>Tachado duplo</span>, () => efeitoFonte({ tachadoDuplo: !formatoAtual().tachadoDuplo, tachado: false })],
+                  { titulo: "Espaçamento entre Caracteres" },
+                  [<span style={{ letterSpacing: 2 }}>Expandido (1 pt)</span>, () => efeitoFonte({ espacamento: 1 })],
+                  [<span style={{ letterSpacing: -0.5 }}>Condensado (0,5 pt)</span>, () => efeitoFonte({ espacamento: -0.5 })],
+                  ["Normal", () => efeitoFonte({ espacamento: 0 })],
+                  null, ["Mais Efeitos…", abrirFonte],
+                ]} />
+                <Dividido icone={<ComCor cor={corRealce}><Icone n="realce" tam={16} /></ComCor>} onClick={() => cmd("hiliteColor", corRealce)} title="Cor de Realce do Texto" itens={paletaRealce({ escolher: (c) => { setCorRealce(c); cmd("hiliteColor", c); }, semCor: () => cmd("hiliteColor", "transparent") })} largMin={0} />
+                <Dividido icone={<ComCor cor={corFonte}><span style={{ fontFamily: "'Segoe UI', Arial, sans-serif", fontSize: 15, fontWeight: 600, lineHeight: "14px", color: "#2a2a2a" }}>A</span></ComCor>} onClick={() => cmd("foreColor", corFonte)} title="Cor da Fonte" itens={paletaCores({ escolher: (c) => { setCorFonte(c); cmd("foreColor", c); }, semCor: () => cmd("foreColor", "#000000") })} largMin={0} />
               </div>
             </div>
           </Grupo>
-          <Grupo titulo="Parágrafo">
+          <Grupo titulo="Parágrafo" abrir={abrirParagrafo} dica="Parágrafo: recuos, espaçamento e quebras de página">
             <div style={sColuna}>
               <div style={sLinha}>
-                <Btn icone="•≡" ativo={estado.insertUnorderedList} onClick={() => cmd("insertUnorderedList")} title="Marcadores" />
-                <Btn icone="1≡" ativo={estado.insertOrderedList} onClick={() => cmd("insertOrderedList")} title="Numeração" />
-                <Menu title="Formato da numeração (Tab / Shift+Tab mudam o nível)" itens={[
-                  ["1.  2.  3.", () => formatoNumeracao("decimal")],
+                <Dividido icone="@marcadores" ativo={estado.insertUnorderedList} onClick={() => cmd("insertUnorderedList")} title="Marcadores" tituloSeta="Biblioteca de Marcadores" largMin={0} itens={(fechar) => (
+                  <div style={{ padding: "4px 8px 8px", fontFamily: FONTE_UI, fontSize: 12 }}>
+                    <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "2px 0 6px" }}>Biblioteca de Marcadores</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 44px)", gap: 4 }}>
+                      {[["", "Nenhum"], ["disco", "●"], ["circulo", "○"], ["quadrado", "■"], ["losango", "❖"], ["seta", "➢"], ["visto", "✓"], ["travessao", "–"]].map(([k, c]) => (
+                        <button key={k || "nenhum"} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); estiloMarcador(k); }} title={k ? c : "Nenhum"}
+                          style={{ height: 44, border: "1px solid #ddd", background: "#fff", cursor: "pointer", fontSize: k ? 16 : 11, fontFamily: FONTE_UI }}>{c}</button>
+                      ))}
+                    </div>
+                  </div>
+                )} />
+                <Dividido icone="@numeracao" ativo={estado.insertOrderedList} onClick={() => cmd("insertOrderedList")} title="Numeração" tituloSeta="Biblioteca de Numeração" largMin={0} itens={(fechar) => (
+                  <div style={{ padding: "4px 8px 8px", fontFamily: FONTE_UI, fontSize: 12 }}>
+                    <div style={{ color: "#6b5a3a", fontWeight: 600, margin: "2px 0 6px" }}>Biblioteca de Numeração</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 70px)", gap: 4 }}>
+                      {[["decimal", ["1.", "2.", "3."]], ["letras", ["a)", "b)", "c)"]], ["romano", ["I.", "II.", "III."]]].map(([k, ns]) => (
+                        <button key={k} onMouseDown={(e) => e.preventDefault()} onClick={() => { fechar(); formatoNumeracao(k); }}
+                          style={{ height: 70, border: "1px solid #ddd", background: "#fff", cursor: "pointer", padding: "6px 8px", textAlign: "left", fontFamily: FONTE_UI }}>
+                          {ns.map((n) => <div key={n} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, height: 18 }}>{n}<span style={{ flex: 1, height: 1, background: "#bbb" }} /></div>)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )} />
+                <Menu icone="@multinivel" title="Lista de Vários Níveis (Tab / Shift+Tab mudam o nível)" itens={[
+                  { titulo: "Biblioteca de Listas" },
                   ["1.  1.1.  1.1.1.  (cláusulas)", () => formatoNumeracao("juridico")],
                   ["1.  a)  i)", () => formatoNumeracao("alfa")],
                   ["I.  A.  1.", () => formatoNumeracao("romano")],
-                  ["a)  b)  c)", () => formatoNumeracao("letras")],
                 ]} />
-                <Btn icone="⇤" onClick={() => cmd("outdent")} title="Diminuir recuo" />
-                <Btn icone="⇥" onClick={() => cmd("indent")} title="Aumentar recuo" />
-                <Menu icone="↦" title="Recuo da primeira linha" itens={[["Nenhum", () => estiloParagrafo("textIndent", "0cm")], ["1,25 cm", () => estiloParagrafo("textIndent", "1.25cm")], ["2,5 cm", () => estiloParagrafo("textIndent", "2.5cm")], ["4 cm", () => estiloParagrafo("textIndent", "4cm")]]} />
+                <span style={sSepFaixa} />
+                <Btn icone="@menosRecuo" onClick={() => cmd("outdent")} title="Diminuir Recuo" />
+                <Btn icone="@maisRecuo" onClick={() => cmd("indent")} title="Aumentar Recuo" />
+                <span style={sSepFaixa} />
+                <Menu icone="@classificar" title="Classificar os parágrafos selecionados" largMin={200} itens={[["Crescente (A a Z)", () => classificar(1)], ["Decrescente (Z a A)", () => classificar(-1)]]} />
+                <span style={sSepFaixa} />
+                <Btn icone="@mostrarTudo" ativo={mostrarTudo} onClick={() => setMostrarTudo((x) => !x)} title="Mostrar Tudo: mostra as marcas de parágrafo (Ctrl+Shift+8)" />
               </div>
               <div style={sLinha}>
-                <Btn icone="⯇≡" onClick={() => cmd("justifyLeft")} title="Alinhar à esquerda (Ctrl+L)" />
-                <Btn icone="≡" onClick={() => cmd("justifyCenter")} title="Centralizar (Ctrl+E)" />
-                <Btn icone="≡⯈" onClick={() => cmd("justifyRight")} title="Alinhar à direita (Ctrl+R)" />
-                <Btn icone="☰" onClick={() => cmd("justifyFull")} title="Justificar (Ctrl+J)" />
-                <Menu icone="↕≡" title="Espaçamento entre linhas" itens={[["Simples (1,0)", () => estiloParagrafo("lineHeight", "1")], ["1,15", () => estiloParagrafo("lineHeight", "1.15")], ["1,5 linha", () => estiloParagrafo("lineHeight", "1.5")], ["Duplo (2,0)", () => estiloParagrafo("lineHeight", "2")]]} />
-                <Menu icone="▢" title="Bordas do parágrafo" itens={[["Borda inferior", () => bordaParagrafo("inferior")], ["Borda superior", () => bordaParagrafo("superior")], ["Caixa (todas as bordas)", () => bordaParagrafo("caixa")], ["Sem borda", () => bordaParagrafo("nenhuma")], ["Sem sombreamento", () => sombreamentoParagrafo("")]]} />
-                <label style={sCor} title="Sombreamento do parágrafo">▤<input type="color" defaultValue="#eeeeee" onChange={(e) => sombreamentoParagrafo(e.target.value)} style={sInputCor} /></label>
-                <Menu icone="¶" title="Espaço depois do parágrafo" itens={["0pt", "6pt", "12pt", "18pt"].map((v) => [v.replace("pt", " pt"), () => estiloParagrafo("marginBottom", v)])} />
+                <Btn icone="@esquerda" ativo={estado.alinhamento === "left"} onClick={() => cmd("justifyLeft")} title="Alinhar à Esquerda (Ctrl+L)" />
+                <Btn icone="@centro" ativo={estado.alinhamento === "center"} onClick={() => cmd("justifyCenter")} title="Centralizar (Ctrl+E)" />
+                <Btn icone="@direita" ativo={estado.alinhamento === "right"} onClick={() => cmd("justifyRight")} title="Alinhar à Direita (Ctrl+R)" />
+                <Btn icone="@justificar" ativo={estado.alinhamento === "justify"} onClick={() => cmd("justifyFull")} title="Justificar (Ctrl+J)" />
+                <span style={sSepFaixa} />
+                <Menu icone="@entrelinhas" title="Espaçamento de Linha e Parágrafo" largMin={260} itens={() => {
+                  const b = blocosSelecionados()[0];
+                  const cs = b ? getComputedStyle(b) : null;
+                  const temAntes = cs && parseFloat(cs.marginTop) > 0.5, temDepois = cs && parseFloat(cs.marginBottom) > 0.5;
+                  return [
+                    ...["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"].map((v) => [v.replace(".", ","), () => estiloParagrafo("lineHeight", String(parseFloat(v)))]),
+                    null,
+                    ["Opções de Espaçamento de Linha…", abrirParagrafo],
+                    null,
+                    [temAntes ? "Remover Espaço Antes do Parágrafo" : "Adicionar Espaço Antes do Parágrafo", () => estiloParagrafo("marginTop", temAntes ? "0pt" : "12pt")],
+                    [temDepois ? "Remover Espaço Depois do Parágrafo" : "Adicionar Espaço Depois do Parágrafo", () => estiloParagrafo("marginBottom", temDepois ? "0pt" : "8pt")],
+                  ];
+                }} />
+                <span style={sSepFaixa} />
+                <Dividido icone={<ComCor cor={corSombreamento}><Icone n="sombreamento" tam={16} /></ComCor>} onClick={() => sombreamentoParagrafo(corSombreamento)} title="Sombreamento" itens={paletaCores({ escolher: (c) => { setCorSombreamento(c); sombreamentoParagrafo(c); }, semCor: () => sombreamentoParagrafo(""), rotuloSemCor: "Sem Cor" })} largMin={0} />
+                <Dividido icone={<IconeBorda tipo={ultimaBorda} />} onClick={() => bordaParagrafo(ultimaBorda)} title="Bordas" largMin={210} itens={[
+                  ...[["inferior", "Borda Inferior"], ["superior", "Borda Superior"], ["esquerda", "Borda Esquerda"], ["direita", "Borda Direita"], null, ["nenhuma", "Sem Borda"], ["caixa", "Bordas Externas"]].map((x) => x && [<span style={{ display: "flex", alignItems: "center", gap: 8 }}><IconeBorda tipo={x[0]} />{x[1]}</span>, () => { if (x[0] !== "nenhuma") setUltimaBorda(x[0]); bordaParagrafo(x[0]); }]),
+                  null,
+                  [<span style={{ display: "flex", alignItems: "center", gap: 8 }}><svg width="17" height="17" viewBox="0 0 18 18"><path d="M2 9H16" stroke="#3a3a3a" strokeWidth="2" /></svg>Linha Horizontal</span>, () => cmd("insertHTML", '<p style="border-bottom: 1px solid #000; padding-bottom: 2pt; line-height: 0.6;"><br></p><p><br></p>')],
+                ]} />
               </div>
             </div>
           </Grupo>
@@ -1879,24 +2597,24 @@ export default function EditorTexto() {
                   </button>
                 );
               })}
-              <Btn icone="⚙" ativo={painelEstilos} onClick={() => setPainelEstilos((x) => !x)} title="Modificar os estilos Normal, Títulos e Citação" />
+              <Btn icone="@estilos" ativo={painelEstilos} onClick={() => setPainelEstilos((x) => !x)} title="Modificar os estilos Normal, Títulos e Citação" />
             </div>
           </Grupo>
           <Grupo titulo="Edição">
             <div style={sColuna}>
-              <Btn icone="🔍" onClick={() => abrirBusca(false)} title="Localizar (Ctrl+F)" />
-              <Btn icone="⇄" onClick={() => abrirBusca(true)} title="Substituir (Ctrl+H)" />
+              <Btn icone="@localizar" onClick={() => abrirBusca(false)} title="Localizar (Ctrl+F)" />
+              <Btn icone="@substituir" onClick={() => abrirBusca(true)} title="Substituir (Ctrl+H)" />
             </div>
           </Grupo>
         </>}
 
         {abaFaixa === "inserir" && <>
           <Grupo titulo="Páginas">
-            <Btn grande icone="⤓" rotulo="Quebra de Página" onClick={() => cmd("insertHTML", "<hr><p><br></p>")} />
+            <Btn grande icone="@quebra" rotulo="Quebra de Página" onClick={() => cmd("insertHTML", "<hr><p><br></p>")} />
           </Grupo>
           <Grupo titulo="Tabelas">
             <span style={{ position: "relative" }}>
-              <Btn grande icone="▦" rotulo="Tabela ▾" ativo={!!seletorTabela} onClick={() => setSeletorTabela((x) => (x ? null : { l: 0, c: 0 }))} />
+              <Btn grande icone="@tabela" rotulo="Tabela ▾" ativo={!!seletorTabela} onClick={() => setSeletorTabela((x) => (x ? null : { l: 0, c: 0 }))} />
               {seletorTabela && (
                 <div style={{ position: "absolute", top: 64, left: 0, zIndex: 20, background: "#fff", border: "1px solid #ccc", borderRadius: 6, padding: 8, boxShadow: "0 4px 16px rgba(0,0,0,0.15)" }}
                   onMouseLeave={() => setSeletorTabela({ l: 0, c: 0 })}>
@@ -1916,19 +2634,27 @@ export default function EditorTexto() {
               )}
             </span>
           </Grupo>
+          <Grupo titulo="Modelos e Trechos">
+            <Btn grande icone="@trechos" rotulo="Trechos" onClick={abrirTrechos} title="Banco de trechos: jurisprudência, artigos de lei e teses prontos para inserir" />
+            <div style={sColuna}>
+              <Btn icone="@salvarTrecho" rotulo="Salvar Trecho" onClick={abrirSalvarTrecho} title="Guardar o trecho selecionado no banco de trechos" />
+              <Btn icone="@campo" rotulo="Campo" onClick={abrirCampo} title="Inserir um campo «…» (ex.: «nome do cliente») para preencher depois" />
+              <Btn icone="@preencher" rotulo="Preencher Campos" onClick={() => setDialogo({ tipo: "preencher", campos: camposAgora() })} title="Preencher de uma vez os campos «…» deste documento" />
+            </div>
+          </Grupo>
           <Grupo titulo="Ilustrações">
-            <Btn grande icone="🖼" rotulo="Imagem" onClick={() => arquivoImg.current.click()} title="Inserir imagem do computador" />
+            <Btn grande icone="@imagem" rotulo="Imagem" onClick={() => arquivoImg.current.click()} title="Inserir imagem do computador" />
           </Grupo>
           <Grupo titulo="Links">
-            <Btn grande icone="🔗" rotulo="Link" onClick={inserirLink} />
+            <Btn grande icone="@link" rotulo="Link" onClick={inserirLink} />
           </Grupo>
           <Grupo titulo="Comentários">
-            <Btn grande icone="💬" rotulo="Comentário" onClick={comentar} title="Comentar o trecho selecionado" />
+            <Btn grande icone="@comentario" rotulo="Comentário" onClick={comentar} title="Comentar o trecho selecionado" />
           </Grupo>
           <Grupo titulo="Cabeçalho e Rodapé">
             <div style={sColuna}>
-              <Btn icone="▔" rotulo="Cabeçalho" onClick={() => ativarArea("cab")} title="Editar o cabeçalho (ou clique duas vezes na margem de cima)" />
-              <Btn icone="▁" rotulo="Rodapé" onClick={() => ativarArea("rod")} title="Editar o rodapé (ou clique duas vezes na margem de baixo)" />
+              <Btn icone="@cabecalho" rotulo="Cabeçalho" onClick={() => ativarArea("cab")} title="Editar o cabeçalho (ou clique duas vezes na margem de cima)" />
+              <Btn icone="@rodape" rotulo="Rodapé" onClick={() => ativarArea("rod")} title="Editar o rodapé (ou clique duas vezes na margem de baixo)" />
             </div>
             <select style={{ ...sSelect, width: 132, alignSelf: "center" }} value={atual.numPag || ""} onChange={(e) => mudarDoc({ numPag: e.target.value })} title="Número de página">
               <option value="">Nº de página: não</option>
@@ -1941,7 +2667,7 @@ export default function EditorTexto() {
             </label>
           </Grupo>
           <Grupo titulo="Texto">
-            <Menu grande icone="📅" rotulo="Data" title="Inserir a data de hoje" itens={[
+            <Menu grande icone="@data" rotulo="Data" title="Inserir a data de hoje" itens={[
               [textoData("extenso"), () => inserirSimbolo(textoData("extenso"))],
               [textoData("curta"), () => inserirSimbolo(textoData("curta"))],
               [textoData("semana"), () => inserirSimbolo(textoData("semana"))],
@@ -1957,89 +2683,140 @@ export default function EditorTexto() {
         </>}
 
         {abaFaixa === "layout" && <>
-          <Grupo titulo="Configurar Página">
-            <Menu grande icone="▭" rotulo="Margens" itens={[
+          <Grupo titulo="Configurar Página" abrir={() => abrirPagina("margens")} dica="Configurar Página: margens, papel e layout">
+            <Menu grande icone="@margens" rotulo="Margens" itens={[
               ["Padrão ABNT (sup./esq. 3 cm; inf./dir. 2 cm)", () => mudarDoc({ pagina: { ...pagina, margens: { sup: 3, inf: 2, esq: 3, dir: 2 } } })],
               ["Normal (2,5 cm; esq./dir. 3 cm)", () => mudarDoc({ pagina: { ...pagina, margens: { sup: 2.5, inf: 2.5, esq: 3, dir: 3 } } })],
               ["Estreita (1,27 cm)", () => mudarDoc({ pagina: { ...pagina, margens: { sup: 1.27, inf: 1.27, esq: 1.27, dir: 1.27 } } })],
               ["Moderada (2,54 / 1,91 cm)", () => mudarDoc({ pagina: { ...pagina, margens: { sup: 2.54, inf: 2.54, esq: 1.91, dir: 1.91 } } })],
-              ["Margens personalizadas…", () => setPainelPagina(true)],
+              ["Margens personalizadas…", () => abrirPagina("margens")],
             ]} />
-            <Menu grande icone="⟳" rotulo="Orientação" itens={[["Retrato", () => mudarDoc({ pagina: { ...pagina, orient: "retrato" } })], ["Paisagem", () => mudarDoc({ pagina: { ...pagina, orient: "paisagem" } })]]} />
-            <Menu grande icone="📄" rotulo="Tamanho" itens={[["A4 (21 × 29,7 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "A4" } })], ["Ofício (21,6 × 33 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "Oficio" } })], ["Carta (21,6 × 27,9 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "Carta" } })]]} />
-            <Menu grande icone="⤓" rotulo="Quebras" title="Quebra de página ou de seção" itens={[
-              ["Quebra de página", () => cmd("insertHTML", "<hr><p><br></p>")],
-              ["Quebra de seção: próximas páginas em paisagem", () => inserirQuebraSecao("paisagem")],
-              ["Quebra de seção: próximas páginas em retrato", () => inserirQuebraSecao("retrato")],
+            <Menu grande icone="@orientacao" rotulo="Orientação" itens={[["Retrato", () => mudarDoc({ pagina: { ...pagina, orient: "retrato" } })], ["Paisagem", () => mudarDoc({ pagina: { ...pagina, orient: "paisagem" } })]]} />
+            <Menu grande icone="@tamanho" rotulo="Tamanho" itens={[["A4 (21 × 29,7 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "A4" } })], ["Ofício (21,6 × 33 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "Oficio" } })], ["Carta (21,6 × 27,9 cm)", () => mudarDoc({ pagina: { ...pagina, tam: "Carta" } })]]} />
+            <Menu grande icone="@colunas" rotulo="Colunas" itens={[
+              ["Uma", () => mudarDoc({ pagina: { ...pagina, colunas: null } })],
+              ["Duas", () => mudarDoc({ pagina: { ...pagina, colunas: { n: 2, espaco: 1.25, linha: false } } })],
+              ["Três", () => mudarDoc({ pagina: { ...pagina, colunas: { n: 3, espaco: 1.25, linha: false } } })],
+              ["Mais colunas…", () => setDialogo({ tipo: "colunas" })],
             ]} />
-          </Grupo>
-          <Grupo titulo="Parágrafo">
             <div style={sColuna}>
-              <div style={sLinha}><span style={sRotulo}>Recuo 1ª linha</span>
-                <select data-sem-foco style={{ ...sSelect, width: 90 }} value="" onChange={(e) => estiloParagrafo("textIndent", e.target.value)}>
-                  <option value="" disabled>escolher</option><option value="0cm">Nenhum</option><option value="1.25cm">1,25 cm</option><option value="2.5cm">2,5 cm</option><option value="4cm">4 cm</option>
-                </select></div>
-              <div style={sLinha}><span style={sRotulo}>Espaço depois</span>
-                <select data-sem-foco style={{ ...sSelect, width: 90 }} value="" onChange={(e) => estiloParagrafo("marginBottom", e.target.value)}>
-                  <option value="" disabled>escolher</option>{["0pt", "6pt", "12pt", "18pt"].map((v) => <option key={v} value={v}>{v.replace("pt", " pt")}</option>)}
-                </select></div>
+              <Menu icone="@quebra" rotulo="Quebras" title="Quebra de página ou de seção" itens={[
+                ["Quebra de página", () => cmd("insertHTML", "<hr><p><br></p>")],
+                ["Quebra de seção: próximas páginas em paisagem", () => inserirQuebraSecao("paisagem")],
+                ["Quebra de seção: próximas páginas em retrato", () => inserirQuebraSecao("retrato")],
+              ]} />
+              <Menu icone="@numerosLinha" rotulo="Números de Linha" itens={[
+                ["Nenhum", () => mudarDoc({ numLinhas: null })],
+                ["Contínuo", () => mudarDoc({ numLinhas: { cada: 1, reinicia: "continua" } })],
+                ["Reiniciar Cada Página", () => mudarDoc({ numLinhas: { cada: 1, reinicia: "pagina" } })],
+                ["Opções de Numeração de Linha…", () => setDialogo({ tipo: "numLinhas" })],
+              ]} />
+              <Menu icone="@hifenizacao" rotulo="Hifenização" itens={[["Nenhuma", () => mudarDoc({ hifenizar: false })], ["Automático", () => mudarDoc({ hifenizar: true })]]} />
+            </div>
+          </Grupo>
+          <Grupo titulo="Parágrafo" abrir={abrirParagrafo} dica="Parágrafo: recuos, espaçamento e quebras de página">
+            <div style={{ display: "flex", gap: 14 }}>
+              <div style={sColuna}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "#555" }}>Recuo</span>
+                <div style={sLinha}><span style={sRotuloCurto}>Esquerda:</span><Numero largura={84} unidade="cm" min={-5} max={20} valor={estado.par?.esq ?? 0} mudar={(x) => estiloParagrafo("marginLeft", `${x}cm`)} /></div>
+                <div style={sLinha}><span style={sRotuloCurto}>Direita:</span><Numero largura={84} unidade="cm" min={-5} max={20} valor={estado.par?.dir ?? 0} mudar={(x) => estiloParagrafo("marginRight", `${x}cm`)} /></div>
+              </div>
+              <div style={sColuna}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "#555" }}>Espaçamento</span>
+                <div style={sLinha}><span style={sRotuloCurto}>Antes:</span><Numero largura={84} unidade="pt" passo={6} max={200} valor={estado.par?.antes ?? 0} mudar={(x) => estiloParagrafo("marginTop", `${x}pt`)} /></div>
+                <div style={sLinha}><span style={sRotuloCurto}>Depois:</span><Numero largura={84} unidade="pt" passo={6} max={200} valor={estado.par?.depois ?? 0} mudar={(x) => estiloParagrafo("marginBottom", `${x}pt`)} /></div>
+              </div>
             </div>
           </Grupo>
           <Grupo titulo="Página atual">
             <div style={{ fontSize: 12, color: "#555", alignSelf: "center", lineHeight: 1.6 }}>
               {({ A4: "A4", Oficio: "Ofício", Carta: "Carta" })[pagina.tam]} · {pagina.orient === "paisagem" ? "paisagem" : "retrato"}<br />
               Margens: {m.sup} / {m.inf} / {m.esq} / {m.dir} cm
+              {pagina.colunas?.n > 1 && <><br />{pagina.colunas.n} colunas</>}
             </div>
+          </Grupo>
+        </>}
+
+        {abaFaixa === "design" && <>
+          <Grupo titulo="Formatação do Documento">
+            <Btn grande icone="@estilos" rotulo="Estilos" ativo={painelEstilos} onClick={() => setPainelEstilos((x) => !x)} title="Fonte, tamanho e espaçamento do Normal, dos Títulos e da Citação" />
+            <Menu grande icone="@fonte" rotulo="Fontes" title="Troca a fonte do documento inteiro (Normal, Títulos e Citação)" itens={FONTES.map((f) => [f, () => mudarDoc({ estilos: Object.fromEntries(Object.entries(estilos).map(([k, e]) => [k, { ...e, fonte: f }])) })])} />
+            <Menu grande icone="@espacamento" rotulo="Espaçamento" itens={[
+              ["Compacto (simples, 0 pt depois)", () => mudarDoc({ estilos: { ...(atual.estilos || {}), normal: { ...estilos.normal, entrelinhas: 1, antes: 0, depois: 0 } } })],
+              ["Justo (1,15; 6 pt depois)", () => mudarDoc({ estilos: { ...(atual.estilos || {}), normal: { ...estilos.normal, entrelinhas: 1.15, antes: 0, depois: 6 } } })],
+              ["Aberto (1,5; 6 pt depois)", () => mudarDoc({ estilos: { ...(atual.estilos || {}), normal: { ...estilos.normal, entrelinhas: 1.5, antes: 0, depois: 6 } } })],
+              ["Relaxado (1,5; 12 pt depois)", () => mudarDoc({ estilos: { ...(atual.estilos || {}), normal: { ...estilos.normal, entrelinhas: 1.5, antes: 0, depois: 12 } } })],
+              ["Duplo (2,0; 12 pt depois)", () => mudarDoc({ estilos: { ...(atual.estilos || {}), normal: { ...estilos.normal, entrelinhas: 2, antes: 0, depois: 12 } } })],
+            ]} />
+          </Grupo>
+          <Grupo titulo="Plano de Fundo da Página">
+            <Menu grande icone="@marcaDagua" rotulo="Marca d'água" itens={[
+              ...["RASCUNHO", "MINUTA", "CONFIDENCIAL", "CÓPIA", "NÃO COPIAR"].map((t) => [t, () => mudarDoc({ marcaDagua: { tipo: "texto", texto: t, fonte: "Arial", cor: "#c0c0c0", layout: "diagonal", semitransparente: true } })]),
+              ["Personalizar Marca d'Água…", () => setDialogo({ tipo: "marca" })],
+              ["Remover Marca d'Água", () => mudarDoc({ marcaDagua: null })],
+            ]} />
+            <span style={{ position: "relative" }}>
+              <Menu grande icone="@corPagina" rotulo="Cor da Página" itens={[
+                ...[["Sem Cor", ""], ["Creme", "#fbf6ea"], ["Cinza claro", "#f2f2f2"], ["Azul claro", "#eef4fb"], ["Verde claro", "#eef6ee"]].map(([t, c]) => [t, () => mudarDoc({ corPagina: c })]),
+                ["Mais Cores…", () => corPaginaRef.current?.click()],
+              ]} />
+              <input ref={corPaginaRef} type="color" value={atual.corPagina || "#ffffff"} onChange={(e) => mudarDoc({ corPagina: e.target.value })} style={{ position: "absolute", left: 0, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" }} tabIndex={-1} />
+            </span>
+            <Btn grande icone="@bordasPagina" rotulo="Bordas da Página" ativo={!!atual.bordaPagina} onClick={() => setDialogo({ tipo: "bordas" })} />
           </Grupo>
         </>}
 
         {abaFaixa === "referencias" && <>
           <Grupo titulo="Sumário">
-            <Btn grande icone="≣" rotulo="Sumário" onClick={inserirSumario} title="Inserir sumário automático (usa os Títulos 1, 2 e 3)" />
-            <Btn grande icone="⟳" rotulo="Atualizar" onClick={() => { atualizarSumarios(); salvarHtml(); }} title="Atualizar o sumário" />
+            <Btn grande icone="@sumario" rotulo="Sumário" onClick={inserirSumario} title="Inserir sumário automático (usa os Títulos 1, 2 e 3)" />
+            <Btn grande icone="@atualizar" rotulo="Atualizar" onClick={() => { atualizarSumarios(); salvarHtml(); }} title="Atualizar o sumário" />
           </Grupo>
           <Grupo titulo="Notas de Rodapé">
-            <Btn grande icone="¹" rotulo="Inserir Nota" onClick={inserirNota} title="Inserir nota de rodapé no ponto do cursor" />
+            <Btn grande icone="@nota" rotulo="Inserir Nota" onClick={inserirNota} title="Inserir nota de rodapé no ponto do cursor" />
           </Grupo>
         </>}
 
         {abaFaixa === "revisao" && <>
           <Grupo titulo="Revisão de Texto">
-            <Btn grande icone={revisandoIA ? "⏳" : "✔"} rotulo={revisandoIA ? "Revisando…" : "Ortografia e Gramática (IA)"} ativo={revisandoIA} onClick={revisarComIA}
+            <Btn grande icone={revisandoIA ? "⏳" : "@revisarIA"} rotulo={revisandoIA ? "Revisando…" : "Ortografia e Gramática (IA)"} ativo={revisandoIA} onClick={revisarComIA}
               title="Revisa a ortografia e a gramática com IA (o trecho selecionado ou o documento todo). As sugestões entram como alterações para você aceitar ou rejeitar." />
-            <Btn grande icone="📊" rotulo="Contar Palavras" onClick={() => setContagem(true)} />
+            <Btn grande icone="@contar" rotulo="Contar Palavras" onClick={() => setContagem(true)} />
           </Grupo>
           <Grupo titulo="Comentários">
-            <Btn grande icone="💬" rotulo="Novo Comentário" onClick={comentar} title="Comentar o trecho selecionado" />
+            <Btn grande icone="@comentario" rotulo="Novo Comentário" onClick={comentar} title="Comentar o trecho selecionado" />
           </Grupo>
           <Grupo titulo="Controle">
-            <Btn grande icone="✎" rotulo={atual.controlar ? "Controlando: ligado" : "Controlar Alterações"} ativo={atual.controlar} onClick={alternarControle} title="Inclusões e exclusões ficam marcadas com o seu nome" />
+            <Btn grande icone="@controlar" rotulo={atual.controlar ? "Controlando: ligado" : "Controlar Alterações"} ativo={atual.controlar} onClick={alternarControle} title="Inclusões e exclusões ficam marcadas com o seu nome" />
             <div style={sColuna}>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}>
                 <input type="checkbox" checked={mostrarMarcas} onChange={(e) => setMostrarMarcas(e.target.checked)} /> Mostrar marcações
               </label>
-              <Btn icone="👤" rotulo={autor || "Meu nome"} onClick={() => { const n = prompt("Seu nome (aparece nos comentários e nas alterações):", autor)?.trim(); if (n) { gravar("editorTexto.autor", n); setAutor(n); } }} title="Nome usado nos comentários e alterações" />
+              <Btn icone="@autor" rotulo={autor || "Meu nome"} onClick={() => { const n = prompt("Seu nome (aparece nos comentários e nas alterações):", autor)?.trim(); if (n) { gravar("editorTexto.autor", n); setAutor(n); } }} title="Nome usado nos comentários e alterações" />
             </div>
           </Grupo>
           <Grupo titulo="Alterações">
-            <Btn grande icone="✓" rotulo="Aceitar Todas" onClick={() => revisarTodas(true)} />
-            <Btn grande icone="✕" rotulo="Rejeitar Todas" onClick={() => revisarTodas(false)} />
+            <Btn grande icone="@aceitar" rotulo="Aceitar Todas" onClick={() => revisarTodas(true)} />
+            <Btn grande icone="@rejeitar" rotulo="Rejeitar Todas" onClick={() => revisarTodas(false)} />
           </Grupo>
         </>}
 
         {abaFaixa === "exibir" && <>
+          <Grupo titulo="Modos de Exibição">
+            <Btn grande icone="@layoutImpressao" rotulo="Layout de Impressão" ativo={paginasSeparadas} onClick={() => { setPaginasSeparadas(true); gravar("editorTexto.paginasSeparadas", true); }} title="Folhas separadas, como serão impressas" />
+            <Btn grande icone="@rascunho" rotulo="Rascunho" ativo={!paginasSeparadas} onClick={() => { setPaginasSeparadas(false); gravar("editorTexto.paginasSeparadas", false); }} title="Folha contínua, com marcas onde cada página termina" />
+          </Grupo>
           <Grupo titulo="Zoom">
-            <Btn grande icone="🔍" rotulo="100%" onClick={() => setZoom(100)} />
-            <Btn grande icone="↔" rotulo="Largura da Página" onClick={larguraDaPagina} />
+            <Btn grande icone="@zoom" rotulo="100%" onClick={() => setZoom(100)} />
+            <Btn grande icone="@largura" rotulo="Largura da Página" onClick={larguraDaPagina} />
             <div style={sColuna}>
-              <Btn icone="＋" rotulo="Aumentar" onClick={() => setZoom((z) => Math.min(200, z + 10))} />
-              <Btn icone="－" rotulo="Diminuir" onClick={() => setZoom((z) => Math.max(50, z - 10))} />
+              <Btn icone="@mais" rotulo="Aumentar" onClick={() => setZoom((z) => Math.min(200, z + 10))} />
+              <Btn icone="@menos" rotulo="Diminuir" onClick={() => setZoom((z) => Math.max(50, z - 10))} />
             </div>
           </Grupo>
           <Grupo titulo="Mostrar">
             <div style={sColuna}>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarRegua} onChange={(e) => { setMostrarRegua(e.target.checked); gravar("editorTexto.regua", e.target.checked); }} /> Régua</label>
-              <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarQuebras} onChange={(e) => setMostrarQuebras(e.target.checked)} /> Marcas de fim de página</label>
+              <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarQuebras} onChange={(e) => setMostrarQuebras(e.target.checked)} disabled={paginasSeparadas} /> Marcas de fim de página (rascunho)</label>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarGrade} onChange={(e) => setMostrarGrade(e.target.checked)} /> Linhas de grade das tabelas</label>
               <label style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={mostrarMarcas} onChange={(e) => setMostrarMarcas(e.target.checked)} /> Marcações de revisão</label>
             </div>
@@ -2116,7 +2893,7 @@ export default function EditorTexto() {
 
       <div ref={areaRef} style={{ background: fundoEscuro ? COR_FUNDO_ESCURO : "#e9e6df", padding: "24px 12px", overflowX: "auto" }}>
       <div style={{ zoom: zoom / 100, display: "flex", justifyContent: "safe center", alignItems: "flex-start", gap: 14 }}>
-        <div ref={pagRef} style={{ position: "relative", background: "#fff", width: `${largCm}cm`, maxWidth: "100%", flex: "none", marginRight: temSecaoLarga ? `${deltaSec}cm` : 0, minHeight: `${altCm}cm`, boxShadow: "0 2px 12px rgba(0,0,0,0.15)", boxSizing: "border-box", padding: `0 ${margemTela.dir} 0 ${margemTela.esq}`, display: "flex", flexDirection: "column" }}>
+        <div ref={pagRef} style={{ position: "relative", background: atual.corPagina || "#fff", width: `${largCm}cm`, maxWidth: "100%", flex: "none", marginRight: temSecaoLarga ? `${deltaSec}cm` : 0, minHeight: `${altCm}cm`, boxShadow: "0 2px 12px rgba(0,0,0,0.15)", boxSizing: "border-box", padding: `0 ${margemTela.dir} 0 ${margemTela.esq}`, display: "flex", flexDirection: "column" }}>
           <div onDoubleClick={() => ativarArea("cab")} onMouseDown={(e) => { if (areaAtiva !== "cab") { e.preventDefault(); irParaTexto(false); } }} title={areaAtiva === "cab" ? "" : "Clique duas vezes para editar o cabeçalho"}
             style={{ minHeight: margemTela.sup, display: "flex", alignItems: "flex-end", paddingBottom: "0.3cm", boxSizing: "border-box" }}>
             <div ref={cab} className={"ed-area ed-cabrod" + (areaAtiva === "cab" ? " ativa" : "")} contentEditable={areaAtiva === "cab"} suppressContentEditableWarning data-vazio="Cabeçalho (Esc volta ao texto)" lang="pt-BR" spellCheck
@@ -2125,10 +2902,11 @@ export default function EditorTexto() {
               onInput={() => mudarDoc({ cabecalho: cab.current.innerHTML })} style={{ width: "100%", fontFamily: `'${estilos.normal.fonte}', sans-serif` }} />
           </div>
           <div style={{ position: "relative", flex: 1 }}>
+            {!celular && <FundoPaginas paginas={paginasInfo} m={m} altCm={altCm} altOutraCm={altOutra} base={orientBase} marca={atual.marcaDagua} borda={atual.bordaPagina} largCm={largCm} largOutraCm={largOutra} />}
             {faixas.map((f, i) => (
               <div key={i} title="Seção em paisagem" style={{ position: "absolute", left: `calc(100% + ${m.dir}cm)`, width: `${deltaSec}cm`, top: f.topo, height: Math.max(0, f.fim - f.topo), background: "#fff", boxShadow: "6px 2px 10px rgba(0,0,0,0.15)", pointerEvents: "none" }} />
             ))}
-            <div ref={editor} className={"ed-texto" + (mostrarMarcas ? "" : " sem-marcas") + (pincel ? " com-pincel" : "")} contentEditable suppressContentEditableWarning spellCheck lang="pt-BR"
+            <div ref={editor} className={"ed-texto" + (mostrarTudo ? " mostrar-tudo" : "") + (mostrarMarcas ? "" : " sem-marcas") + (pincel ? " com-pincel" : "") + (atual.hifenizar ? " hifenizar" : "")} contentEditable suppressContentEditableWarning spellCheck={opcoes.ortografia !== false} lang="pt-BR"
               onInput={salvarHtml} onClick={cliqueEditor} onMouseUp={soltarPincel} onMouseDown={mouseDownEditor} onMouseMove={mouseMoveEditor} onContextMenu={menuContexto}
               style={{ minHeight: alturaUtil, position: "relative" }} />
             {ordemNotas.length > 0 && (
@@ -2143,7 +2921,15 @@ export default function EditorTexto() {
               </div>
             )}
             {imgSel?.isConnected && <MolduraImagem zoom={zoom / 100} img={imgSel} base={editor.current} redimensionar={redimensionarImagem} posicionar={posicionarImagem} original={tamanhoOriginal} excluir={excluirImagem} />}
-            {mostrarQuebras && !celular && quebras.map((y, i) => (
+            <div ref={calcoRef} aria-hidden="true" />
+            {!celular && atual.numLinhas && <NumerosLinha linhas={linhasNum} paginas={paginasInfo} opcoes={atual.numLinhas} />}
+            {separarPaginas && quebras.map((y, i) => (
+              <Intervalo key={i} topo={y} m={m} extraDir={temSecaoLarga ? deltaSec : 0} fonte={estilos.normal.fonte}
+                rodape={i === 0 && atual.primeiraDiferente ? atual.rodape1 || "" : atual.rodape || ""} cabecalho={atual.cabecalho || ""}
+                numero={numeroDaPagina(i + 1)} alinhaNumero={atual.numPag === "direita" ? "right" : "center"} fundo={fundoEscuro ? COR_FUNDO_ESCURO : "#e9e6df"} corPagina={atual.corPagina || "#fff"}
+                editar={ativarArea} />
+            ))}
+            {mostrarQuebras && !celular && !separarPaginas && quebras.map((y, i) => (
               <div key={i} style={{ position: "absolute", left: `-${m.esq}cm`, right: `-${m.dir}cm`, top: y, borderTop: "1px dashed #c9bfa8", pointerEvents: "none" }}>
                 <span style={{ position: "absolute", right: 4, top: -9, fontSize: 10, color: "#a8987a", background: "#fff", padding: "0 4px", fontFamily: "sans-serif" }}>Página {i + 2}</span>
               </div>
@@ -2186,6 +2972,11 @@ export default function EditorTexto() {
         <span>Página {Math.min(pagAtual, totalPag)} de {totalPag}</span>
         <button onClick={() => setContagem(true)} style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", fontSize: 12, padding: 0 }} title="Contar palavras">{palavras} palavra{palavras === 1 ? "" : "s"}</button>
         <span>Português (Brasil)</span>
+        {pagina.colunas?.n > 1 && (colunasNaTela
+          ? <span>▥ {pagina.colunas.n} colunas</span>
+          : <span title={separarPaginas ? "Este navegador ainda não monta colunas por página na tela; no Chrome e no Edge atualizados elas aparecem" : "No modo Rascunho o texto fica numa coluna só, como no Word"}>▥ {pagina.colunas.n} colunas ({separarPaginas ? "na tela só no Chrome/Edge; saem no PDF e no Word" : "veja em Layout de Impressão"})</span>)}
+        {atual.hifenizar && <span>Hifenização automática</span>}
+        {camposPendentes > 0 && <button onClick={() => setDialogo({ tipo: "preencher", campos: camposAgora() })} style={{ background: "none", border: 0, color: "#ffd38a", cursor: "pointer", fontSize: 12, padding: 0 }} title="Preencher os campos «…» que faltam">«» {camposPendentes} campo{camposPendentes === 1 ? "" : "s"} a preencher</button>}
         {atual.controlar && <span style={{ color: "#ffd38a" }}>✎ Controlando alterações</span>}
         <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
           <button onClick={() => setZoom((z) => Math.max(50, z - 10))} style={sZoomBt} title="Diminuir zoom">－</button>
@@ -2194,10 +2985,127 @@ export default function EditorTexto() {
           <button onClick={() => setZoom(100)} style={{ ...sZoomBt, width: 44 }} title="Voltar a 100%">{zoom}%</button>
         </span>
       </div>
+      {dialogo?.tipo === "paragrafo" && <DialogoParagrafo inicial={dialogo.inicial} aplicar={aplicarParagrafo} fechar={() => setDialogo(null)} definirPadrao={padraoParagrafo} />}
+      {dialogo?.tipo === "fonte" && <DialogoFonte inicial={dialogo.inicial} aplicar={aplicarFonte} fechar={() => setDialogo(null)} definirPadrao={padraoFonte} />}
+      {dialogo?.tipo === "pagina" && <DialogoPagina inicial={dialogo.inicial} abaInicial={dialogo.aba} aplicar={aplicarPagina} fechar={() => setDialogo(null)} definirPadrao={padraoPagina} />}
+      {dialogo?.tipo === "marca" && <DialogoMarcaDagua inicial={atual.marcaDagua} aplicar={(v) => { setDialogo(null); mudarDoc({ marcaDagua: v }); }} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "bordas" && <DialogoBordasPagina inicial={atual.bordaPagina} aplicar={(v) => { setDialogo(null); mudarDoc({ bordaPagina: v }); }} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "colunas" && <DialogoColunas inicial={pagina.colunas} aplicar={(v) => { setDialogo(null); mudarDoc({ pagina: { ...pagina, colunas: v } }); }} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "numLinhas" && <DialogoNumerosLinha inicial={atual.numLinhas} aplicar={(v) => { setDialogo(null); mudarDoc({ numLinhas: v }); }} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "modelos" && <M.DialogoModelos modelos={modelos} setModelos={setModelos} criar={criarDeModelo} fechar={() => setDialogo(null)} sanitizar={sanitizar} avisar={setMsg} />}
+      {dialogo?.tipo === "salvarModelo" && <M.DialogoSalvarModelo doc={dialogo.doc} modelos={modelos} salvar={salvarComoModelo} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "campo" && <M.DialogoCampo usados={dialogo.usados} inserir={inserirCampo} fechar={() => { setDialogo(null); voltarSelecao(); }} />}
+      {dialogo?.tipo === "preencher" && <M.DialogoPreencher campos={dialogo.campos} aplicar={preencherCampos} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "trechos" && <M.DialogoTrechos trechos={trechos} setTrechos={setTrechos} inserir={inserirTrecho} fechar={() => { setDialogo(null); voltarSelecao(); }} sanitizar={sanitizar} avisar={setMsg} editar={(t) => setDialogo({ tipo: "salvarTrecho", inicial: t })} />}
+      {dialogo?.tipo === "salvarTrecho" && <M.DialogoSalvarTrecho inicial={dialogo.inicial} salvar={salvarTrecho} fechar={() => setDialogo(dialogo.inicial.id ? { tipo: "trechos" } : null)} />}
+      {dialogo?.tipo === "opcoes" && <DialogoOpcoes inicial={{ ...opcoes, autor, fundoEscuro, regua: mostrarRegua, paginasSeparadas, grade: mostrarGrade }} aplicar={aplicarOpcoes} fechar={() => setDialogo(null)} />}
       {contagem && <ContagemPalavras editor={editor.current} paginas={totalPag} fechar={() => setContagem(false)} />}
       {menu && <MenuTabela menu={menu} sel={selCelulas.current?.ret} op={opTabela} fechar={() => setMenu(null)} />}
     </div>
   );
+}
+
+// Espaço entre duas folhas (modo Layout de Impressão): rodapé da folha de cima, fundo,
+// cabeçalho da folha de baixo. É só desenho: o texto foi empurrado para fora dele.
+function Intervalo({ topo, m, extraDir, fonte, rodape, cabecalho, numero, alinhaNumero, fundo, editar, corPagina }) {
+  const folha = { background: corPagina, boxSizing: "border-box", padding: `0 ${m.dir}cm 0 ${m.esq}cm`, fontFamily: `'${fonte}', sans-serif`, overflow: "hidden", cursor: "default" };
+  const parar = (e) => e.preventDefault();
+  return (
+    <div style={{ position: "absolute", top: topo, left: `-${m.esq}cm`, right: `-${m.dir}cm`, zIndex: 2 }} onMouseDown={parar}>
+      <div style={{ ...folha, height: `${m.inf}cm`, paddingTop: "0.3cm", boxShadow: "0 6px 8px -6px rgba(0,0,0,0.25)" }} onDoubleClick={() => editar("rod")} title="Clique duas vezes para editar o rodapé">
+        <div className="ed-area ed-cabrod" style={{ border: 0 }} dangerouslySetInnerHTML={{ __html: rodape }} />
+        {numero && <div style={{ fontSize: "10pt", textAlign: alinhaNumero, color: "#555", padding: "0 4px" }}>{numero}</div>}
+      </div>
+      <div style={{ height: INTERVALO_PAGINAS, background: fundo, margin: `0 calc(-12px - ${extraDir}cm) 0 -12px` }} />
+      <div style={{ ...folha, height: `${m.sup}cm`, display: "flex", alignItems: "flex-end", paddingBottom: "0.3cm", boxShadow: "0 -6px 8px -6px rgba(0,0,0,0.25)" }} onDoubleClick={() => editar("cab")} title="Clique duas vezes para editar o cabeçalho">
+        <div className="ed-area ed-cabrod" style={{ border: 0, width: "100%" }} dangerouslySetInnerHTML={{ __html: cabecalho }} />
+      </div>
+    </div>
+  );
+}
+
+// Números de linha nas páginas montadas pelo paged.js (impressão, PDF e visualização).
+// Fica fora do componente porque é enviada como texto para a página do PDF: não pode usar
+// nada de fora dela.
+function numerarLinhasPaginadas(doc, op) {
+  if (!op) return;
+  const BLOCOS = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|UL|OL|TABLE)$/;
+  let n = 0;
+  doc.querySelectorAll(".pagedjs_page").forEach((pg) => {
+    if (op.reinicia !== "continua") n = 0;
+    const area = pg.querySelector(".pagedjs_page_content");
+    const folha = pg.querySelector(".pagedjs_sheet") || pg;
+    if (!area) return;
+    const base = folha.getBoundingClientRect();
+    const ra = area.getBoundingClientRect();
+    const largCol = ra.width / (op.colunas || 1);
+    const linhas = [];
+    area.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,blockquote,div").forEach((b) => {
+      if (b.closest("table,.sumario,.nota-pdf,.lista-com,.cab,.rod,.cab1,.rod1") || [...b.children].some((c) => BLOCOS.test(c.tagName))) return;
+      const r = doc.createRange();
+      r.selectNodeContents(b);
+      let rects = [...r.getClientRects()].filter((x) => x.height > 0 && x.width > 0);
+      if (!rects.length) { const q = b.getBoundingClientRect(); if (q.height > 0) rects = [q]; }
+      rects.forEach((x) => linhas.push({ col: Math.max(0, Math.min((op.colunas || 1) - 1, Math.floor((x.left + 1 - ra.left) / largCol))), t: x.top, b: x.bottom }));
+    });
+    linhas.sort((a, b) => a.col - b.col || a.t - b.t);
+    const juntas = [];
+    for (const l of linhas) {
+      const u = juntas[juntas.length - 1];
+      if (u && u.col === l.col && l.t < u.b - 2) u.b = Math.max(u.b, l.b);
+      else juntas.push({ ...l });
+    }
+    for (const l of juntas) {
+      n++;
+      if (n % (op.cada || 1)) continue;
+      const d = doc.createElement("div");
+      d.textContent = n;
+      d.style.cssText = `position:absolute;left:${ra.left - base.left + l.col * largCol - 40}px;width:30px;text-align:right;top:${l.t - base.top}px;height:${l.b - l.t}px;line-height:${l.b - l.t}px;font:8pt Arial,sans-serif;color:#555;z-index:2`;
+      folha.appendChild(d);
+    }
+  });
+}
+
+// Marca d'água e bordas de cada página (atrás do texto).
+function FundoPaginas({ paginas, m, altCm, altOutraCm, base, marca, borda, largCm, largOutraCm }) {
+  if (!marca && !borda) return null;
+  const sup = m.sup * CM, inf = m.inf * CM;
+  return paginas.map((p, i) => {
+    const outra = p.orient !== base;
+    const alt = (outra ? altOutraCm : altCm) * CM;
+    const larg = (outra ? Math.max(largCm, largOutraCm) : largCm) * CM;
+    const topo = p.topo - sup;
+    const d = borda ? (borda.distancia ?? 24) / 0.75 : 0;
+    let marcaEl = null;
+    if (marca?.texto) {
+      const diag = marca.layout === "horizontal" ? larg * 0.8 : Math.hypot(larg, alt) * 0.62;
+      const tam = Math.min(160, diag / (Math.max(3, marca.texto.length) * 0.6));
+      marcaEl = (
+        <div style={{ position: "absolute", left: `calc(-${m.esq}cm + ${larg / 2}px)`, top: topo + alt / 2, transform: `translate(-50%, -50%) rotate(${marca.layout === "horizontal" ? 0 : -45}deg)`, whiteSpace: "nowrap",
+          fontFamily: `'${marca.fonte || "Arial"}', sans-serif`, fontSize: tam, color: marca.cor || "#c0c0c0", opacity: marca.semitransparente === false ? 1 : 0.5, pointerEvents: "none", userSelect: "none", lineHeight: 1 }}>{marca.texto}</div>
+      );
+    }
+    return (
+      <div key={i} aria-hidden="true">
+        {marcaEl}
+        {borda && <div style={{ position: "absolute", zIndex: 3, left: `calc(-${m.esq}cm + ${d}px)`, right: `calc(-${m.dir}cm + ${d}px)`, top: topo + d, height: alt - 2 * d, border: `${Math.max(1, borda.largura / 0.75)}px ${borda.estilo} ${borda.cor}`, ...(borda.estilo === "double" ? { borderWidth: Math.max(3, borda.largura / 0.75 * 2.2) } : {}), pointerEvents: "none", boxSizing: "border-box" }} />}
+      </div>
+    );
+  });
+}
+
+// Números de linha na margem esquerda (Layout › Números de Linha).
+function NumerosLinha({ linhas, paginas, opcoes }) {
+  const cada = Math.max(1, opcoes.cada || 1);
+  let n = 0, pag = -1;
+  return linhas.map((l, i) => {
+    const p = l.pag ?? paginas.reduce((a, x, j) => (x.topo <= l.y + 1 ? j : a), 0);
+    if (opcoes.reinicia === "pagina" && p !== pag) n = 0;
+    pag = p;
+    n++;
+    if (n % cada) return null;
+    return <div key={i} aria-hidden="true" style={{ position: "absolute", left: `calc(-1.1cm + ${l.x || 0}px)`, width: "0.8cm", textAlign: "right", top: l.y, height: l.h, lineHeight: `${l.h}px`, fontSize: "8pt", color: "#888", fontFamily: "Arial, sans-serif", pointerEvents: "none", userSelect: "none" }}>{n}</div>;
+  });
 }
 
 function MenuTabela({ menu, sel, op, fechar }) {
@@ -2461,7 +3369,7 @@ function NotaTexto({ id, html, docId, mudar }) {
     onInput={() => mudar(id, ref.current.innerHTML)} style={{ flex: 1, outline: "none", minHeight: "1.2em" }} />;
 }
 
-const FONTES_ESTILO = ["Times New Roman", "Arial", "Arial Narrow", "Calibri", "Georgia", "Verdana", "Courier New", "Arial Nova Cond"];
+const FONTES_ESTILO = [...FONTES, "Arial Nova Cond"];
 function PainelEstilos({ estilos, mudar }) {
   const campo = { height: 26, border: "1px solid rgba(0,0,0,0.15)", borderRadius: 5, fontSize: 12, padding: "0 4px", background: "#fff" };
   const set = (k, prop, v) => mudar({ ...estilos, [k]: { ...estilos[k], [prop]: v } });

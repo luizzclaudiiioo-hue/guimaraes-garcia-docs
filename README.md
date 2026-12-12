@@ -191,6 +191,31 @@ Além do gerador de documentos e das publicações, o app tem um editor de texto
   imagens, tabelas, notas, comentários e alterações; salva em Word (`.docx`) e
   imprime ou gera PDF.
 
+**Aparência e configurações como as do Word:**
+- **Páginas separadas** (Exibir › Layout de Impressão): cada folha aparece separada, com o
+  cabeçalho, o rodapé e o número de página em todas; a página quebra sempre entre linhas,
+  sem linha órfã ou viúva, e o título não fica sozinho no fim da folha. Exibir › Rascunho
+  volta à folha contínua. Nada é inserido no texto: é só um CSS calculado em
+  `src/textoPaginas.js`, então o desfazer, o .docx e o PDF não mudam.
+- **Setinha ↘ nos grupos** Fonte, Parágrafo e Configurar Página, que abre a caixa completa
+  (`src/textoDialogos.jsx`): recuos esquerdo/direito/especial, espaço antes/depois,
+  entrelinhas exatas ou "pelo menos", manter com o próximo, manter linhas juntas e quebrar
+  página antes; fonte com estilo, sublinhado duplo/pontilhado, tachado duplo, versalete,
+  maiúsculas e espaçamento entre caracteres; margens, papel, primeira página diferente e
+  alinhamento vertical. "Definir como Padrão" vale para o documento e para os próximos.
+- **Aba Layout** com caixinhas de número (recuo e espaçamento do parágrafo onde está o
+  cursor), **Colunas** (no PDF e no Word), **Números de linha** (na tela e no Word) e
+  **Hifenização**.
+- **Aba Design**: estilos e fonte do documento, espaçamento, **marca d'água**, **cor da
+  página** e **bordas da página** (na tela, no PDF e no Word).
+- **Arquivo › Opções**: nome do usuário, zoom, fonte/margens dos documentos novos, correção
+  automática (aspas curvas, travessão, reticências, maiúscula no início da frase), ortografia
+  e exibição. Ficam só no navegador de quem usa.
+- Ícones desenhados (`src/textoIcones.jsx`) no lugar dos emojis; fontes do Word com
+  substitutas de mesmas medidas quando o computador não as tem (Calibri → Carlito etc.).
+- Com o editor aberto, o menu lateral do app fica só com os ícones; no celular a faixa
+  começa recolhida, com uma linha dos botões mais usados e "Mais opções".
+
 **Abrir e salvar no mesmo arquivo:** no Chrome e no Edge (computador), "📂 Abrir"
 liga o documento ao arquivo escolhido, e "💾 Salvar" (Ctrl+S) grava
 por cima desse mesmo arquivo; "Salvar como…" (Ctrl+Shift+S) cria outro. Na primeira
@@ -203,3 +228,11 @@ para o servidor). Código: `src/arquivoLocal.js`.
 
 A conversão de/para `.docx` fica em `src/docxConversao.js`; tabelas, estilos e
 revisão em `src/textoTabelas.js`, `src/textoEstilos.js` e `src/textoRevisao.js`.
+
+### Modelos de peças e banco de trechos
+
+- **Arquivo › Novo de Modelo** cria um documento a partir de um modelo e pergunta uma vez cada campo «…» (cliente, CPF, processo, vara…), preenchendo todas as ocorrências no texto, no cabeçalho e no rodapé. Campo deixado em branco continua «assim» e a barra de status mostra quantos faltam.
+- **Arquivo › Salvar como Modelo** guarda o documento aberto (texto, cabeçalho, rodapé, página e estilos) como modelo.
+- **Inserir › Campo** põe um campo «…» no texto; **Inserir › Preencher Campos** preenche os campos do documento aberto.
+- **Inserir › Trechos** abre o banco de jurisprudência, artigos de lei e teses, com busca e categorias. O trecho entra no cursor como citação recuada (estilo Citação) com a fonte no fim, ou como parágrafo normal. **Inserir › Salvar Trecho** guarda o trecho selecionado.
+- Modelos e trechos ficam só no navegador (localStorage), nunca no servidor. Exportar e Importar (.json) levam tudo para outro computador. Vêm de exemplo três modelos (procuração, juntada, substabelecimento) e alguns artigos de lei; jurisprudência cada escritório cadastra a sua.

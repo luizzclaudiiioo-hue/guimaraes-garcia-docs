@@ -63,3 +63,21 @@ export async function fontesSubstitutas(html) {
   }
   return css;
 }
+
+// Na tela do editor: a fonte do computador, se houver; se não, a de mesmas medidas que vai
+// junto com o app (Calibri → Carlito, Times → Tinos…). Assim o texto quebra nas mesmas
+// linhas em qualquer aparelho.
+export function cssSubstitutasTela() {
+  let css = "";
+  for (const [familias, arq] of SUBSTITUTAS) {
+    for (const f of familias) {
+      for (const [peso, estilo] of [[400, "normal"], [400, "italic"], [700, "normal"], [700, "italic"]]) {
+        const url = ARQ_SUBSTITUTAS[`${arq}-${peso}-${estilo}`];
+        if (!url) continue;
+        const local = `local("${f}${peso === 700 ? " Bold" : ""}${estilo === "italic" ? " Italic" : ""}")`;
+        css += `@font-face { font-family: "${f}"; font-weight: ${peso}; font-style: ${estilo}; src: ${local}, url("${url}") format("woff2"); }\n`;
+      }
+    }
+  }
+  return css;
+}
