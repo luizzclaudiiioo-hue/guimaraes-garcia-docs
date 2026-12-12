@@ -133,7 +133,8 @@ async function paragrafosDaPagina(pag) {
   const vp = pag.getViewport({ scale: 1 });
   const conteudo = await pag.getTextContent();
   // Os nomes verdadeiros das fontes (ex.: "Arial-BoldMT") ficam disponíveis depois de lidas.
-  await pag.getOperatorList().catch(() => {});
+  const ops = await pag.getOperatorList().catch(() => null);
+  const cobertura = await coberturaDeImagem(ops, pag);
   const fonteObj = (id) => { try { return pag.commonObjs.get(id) || {}; } catch { return {}; } };
   const cacheFonte = new Map();
   const infoFonte = (id) => {
@@ -160,7 +161,11 @@ async function paragrafosDaPagina(pag) {
     if (Math.abs(b) > Math.abs(a) * 0.2) continue;
     itens.push({ str: it.str, x: e, y: f, larg: it.width, tam, ...infoFonte(it.fontName) });
   }
-  if (!itens.some((i) => i.str.trim())) return { paragrafos: [], semTexto: true, largura: vp.width, altura: vp.height };
+  // Página escaneada: sem texto, ou uma imagem cobrindo quase toda a página com pouco texto
+  // digital por cima (carimbo de protocolo, número de página ou assinatura do sistema do
+  // tribunal). Nesses casos o texto de verdade está na imagem.
+  const letras = itens.reduce((n, i) => n + i.str.replace(/\s/g, "").length, 0);
+  if (!letras || (cobertura >= 0.5 && letras < 400)) return { paragrafos: [], semTexto: true, largura: vp.width, altura: vp.height };
 
   // Linhas: itens com a mesma linha de base (tolerância de 40% da letra).
   itens.sort((p, q) => p.y - q.y || p.x - q.x);
@@ -254,6 +259,28 @@ async function paragrafosDaPagina(pag) {
     paragrafos: resultado, semTexto: false, largura: vp.width, altura: vp.height,
     margens: { esq, dir: vp.width - dir, sup: Math.max(0, comTexto[0].y - comTexto[0].tam), inf: Math.max(0, vp.height - comTexto.at(-1).y) },
   };
+}
+
+// Fração da página coberta pela maior imagem (0 a 1), seguindo as transformações do PDF.
+async function coberturaDeImagem(ops, pag) {
+  if (!ops?.fnArray) return 0;
+  const { OPS } = await pdfjs();
+  const IMAGENS = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].filter((x) => x !== undefined));
+  const [x0, y0, x1, y1] = pag.view;
+  const areaPagina = Math.abs((x1 - x0) * (y1 - y0)) || 1;
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const pilha = [];
+  let maior = 0;
+  ops.fnArray.forEach((fn, i) => {
+    const args = ops.argsArray[i];
+    if (fn === OPS.save) pilha.push(ctm);
+    else if (fn === OPS.restore) ctm = pilha.pop() || ctm;
+    else if (fn === OPS.transform && args?.length >= 6) ctm = lib_transform(ctm, args);
+    else if (fn === OPS.paintFormXObjectBegin) { pilha.push(ctm); if (Array.isArray(args?.[0]) || ArrayBuffer.isView(args?.[0])) ctm = lib_transform(ctm, [...args[0]]); }
+    else if (fn === OPS.paintFormXObjectEnd) ctm = pilha.pop() || ctm;
+    else if (IMAGENS.has(fn)) maior = Math.max(maior, Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]) / areaPagina);
+  });
+  return Math.min(1, maior);
 }
 
 // Multiplica as matrizes de transformação do PDF (viewport × item), como o pdf.js faz.
