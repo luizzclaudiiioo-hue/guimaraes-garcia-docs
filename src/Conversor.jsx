@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { baixar } from "./arquivoLocal.js";
 import { docxParaPdf } from "./PreviaDocumento.jsx";
 import { imagensParaPdf, nomeBase, pdfParaImagens, pdfParaWord } from "./conversoes.js";
+import { FORMATOS, NIVEIS, POSICOES, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, separarPdf } from "./ferramentasPdf.js";
 
 const GOLD = "#9a6e1e";
 const GOLD_L = "#b8891f";
@@ -11,6 +12,12 @@ const MODOS = [
   { id: "pdf-img", de: "PDF", para: "JPG", icone: "📸", titulo: "PDF → JPG", desc: "Cada página do PDF vira uma imagem JPG.", aceita: ".pdf,application/pdf", varios: true },
   { id: "word-pdf", de: "Word", para: "PDF", icone: "📑", titulo: "Word → PDF", desc: "Gera o PDF de arquivos .docx, pronto para protocolar.", aceita: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", varios: true },
   { id: "pdf-word", de: "PDF", para: "Word", icone: "📄", titulo: "PDF → Word", desc: "Transforma o PDF em arquivo Word (.docx), com as páginas iguais às do original.", aceita: ".pdf,application/pdf", varios: true },
+  // Ferramentas de PDF
+  { id: "juntar", grupo: "pdf", de: "PDF", icone: "📚", titulo: "Juntar", botao: "Juntar num PDF só", desc: "Junta vários PDFs (e também fotos e prints) num PDF só, na ordem da lista.", aceita: ".pdf,application/pdf,image/*", varios: true },
+  { id: "comprimir", grupo: "pdf", de: "PDF", icone: "🗜️", titulo: "Comprimir", botao: "Comprimir", desc: "Diminui o tamanho do PDF reduzindo as fotos e digitalizações; o texto continua texto. Útil para o limite de tamanho dos tribunais.", aceita: ".pdf,application/pdf", varios: true },
+  { id: "separar", grupo: "pdf", de: "PDF", icone: "✂️", titulo: "Separar", botao: "Separar", desc: "Extrai páginas ou divide o PDF em partes: por intervalo de páginas, a cada tantas páginas ou por tamanho máximo.", aceita: ".pdf,application/pdf", varios: false },
+  { id: "girar", grupo: "pdf", de: "PDF", icone: "🔃", titulo: "Girar", botao: "Salvar PDF girado", desc: "Gira páginas que estão de lado ou de cabeça para baixo. Clique na página para girá-la.", aceita: ".pdf,application/pdf", varios: false },
+  { id: "numerar", grupo: "pdf", de: "PDF", icone: "🔢", titulo: "Numerar", botao: "Numerar páginas", desc: "Coloca o número da página nas folhas do PDF.", aceita: ".pdf,application/pdf", varios: true },
 ];
 
 const sLabel = { display: "block", fontSize: 11, color: "#555555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
@@ -20,11 +27,33 @@ const sOpcao = { display: "flex", alignItems: "center", gap: 6, fontSize: 13, fo
 
 const tamanho = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
+const ehImagem = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name);
+
 function confere(modo, f) {
-  if (modo === "img-pdf") return /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name);
+  if (modo === "img-pdf") return ehImagem(f);
   if (modo === "word-pdf") return /\.docx$/i.test(f.name);
-  return /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+  if (modo === "juntar") return ehPdf(f) || ehImagem(f);
+  return ehPdf(f);
 }
+
+function motivoRecusa(modo, f) {
+  if (modo === "img-pdf") return "uma imagem";
+  if (modo === "word-pdf") return /\.doc$/i.test(f.name) ? "um .docx (arquivos .doc antigos: abra no Word e salve como .docx)" : "um arquivo Word (.docx)";
+  if (modo === "juntar") return "PDF nem imagem";
+  return "um PDF";
+}
+
+async function baixarVarios(lista, nomeZip) {
+  if (lista.length === 1) { baixar(lista[0].blob, lista[0].nome); return lista[0].nome; }
+  // O navegador bloqueia muitos downloads seguidos: vários arquivos vão num .zip.
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  lista.forEach((x) => zip.file(x.nome, x.blob));
+  baixar(await zip.generateAsync({ type: "blob" }), nomeZip);
+  return `${nomeZip} (${lista.length} arquivos)`;
+}
+
+const sCampo = { padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13 };
 
 export default function Conversor() {
   const [modo, setModo] = useState("img-pdf");
@@ -37,8 +66,50 @@ export default function Conversor() {
   const [umPdf, setUmPdf] = useState(true);
   const [dpi, setDpi] = useState(200);
   const [modoWord, setModoWord] = useState("original");
+  // Ferramentas de PDF
+  const [nivel, setNivel] = useState("recomendado");
+  const [usarAlvo, setUsarAlvo] = useState(false);
+  const [alvoMB, setAlvoMB] = useState("3");
+  const [comoImagem, setComoImagem] = useState(false);
+  const [sepModo, setSepModo] = useState("intervalos");
+  const [intervalos, setIntervalos] = useState("");
+  const [separados, setSeparados] = useState(false);
+  const [cada, setCada] = useState("1");
+  const [maxMB, setMaxMB] = useState("5");
+  const [totalPags, setTotalPags] = useState(null);
+  const [minis, setMinis] = useState([]);
+  const [giros, setGiros] = useState([]);
+  const [formato, setFormato] = useState("pagina-de");
+  const [posicao, setPosicao] = useState("inf-dir");
+  const [inicio, setInicio] = useState("1");
+  const [pularPrimeira, setPularPrimeira] = useState(false);
+  const [tamNum, setTamNum] = useState(10);
   const entrada = useRef(null);
   const m = MODOS.find((x) => x.id === modo);
+  const unico = arquivos[0]?.f;
+
+  // Separar: mostra quantas páginas o PDF tem. Girar: miniaturas das páginas.
+  useEffect(() => {
+    setTotalPags(null);
+    setMinis([]);
+    setGiros([]);
+    if (!unico || (modo !== "separar" && modo !== "girar")) return;
+    let vivo = true;
+    const urls = [];
+    if (modo === "separar") contarPaginas(unico).then((n) => vivo && setTotalPags(n));
+    else {
+      miniaturas(unico, {
+        largura: 112,
+        aoCada: (mi, i, total) => {
+          urls.push(mi.url);
+          if (!vivo) return;
+          setMinis((a) => [...a, mi]);
+          if (i === 0) setGiros(new Array(total).fill(0));
+        },
+      }).catch((e) => vivo && setResultado({ ok: [], avisos: [], erros: [e.message] }));
+    }
+    return () => { vivo = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [unico, modo]);
 
   function trocarModo(id) {
     if (convertendo) return;
@@ -52,8 +123,10 @@ export default function Conversor() {
     const todos = [...lista];
     const validos = todos.filter((f) => confere(modo, f));
     const recusados = todos.filter((f) => !confere(modo, f));
-    setResultado(recusados.length ? { ok: [], avisos: [], erros: recusados.map((f) => `"${f.name}" não é ${modo === "img-pdf" ? "uma imagem" : modo === "word-pdf" ? (/\.doc$/i.test(f.name) ? "um .docx (arquivos .doc antigos: abra no Word e salve como .docx)" : "um arquivo Word (.docx)") : "um PDF"}.`) } : null);
-    setArquivos((a) => [...a, ...validos.map((f) => ({ id: Math.random().toString(36).slice(2), f }))]);
+    setResultado(recusados.length ? { ok: [], avisos: [], erros: recusados.map((f) => `"${f.name}" não é ${motivoRecusa(modo, f)}.`) } : null);
+    const novos = validos.map((f) => ({ id: Math.random().toString(36).slice(2), f }));
+    if (!m.varios) { if (novos.length) setArquivos(novos.slice(0, 1)); }
+    else setArquivos((a) => [...a, ...novos]);
   }
 
   function mover(i, d) {
@@ -103,6 +176,50 @@ export default function Conversor() {
             ok.push(nome);
           } catch (e) { erros.push(`"${f.name}": ${e.message || e}`); }
         }
+      } else if (modo === "juntar") {
+        const r = await juntarArquivos(fs, { paginaImg, aoProgredir: setProgresso });
+        const nome = `${nomeBase(fs[0].name)}-juntado.pdf`;
+        baixar(r.blob, nome);
+        ok.push(`${nome} (${r.paginas} páginas, ${tamanho(r.blob.size)})`);
+        avisos.push(...r.avisos);
+      } else if (modo === "comprimir") {
+        const alvo = usarAlvo ? Number(String(alvoMB).replace(",", ".")) : null;
+        if (usarAlvo && !(alvo > 0)) throw new Error("Informe o tamanho desejado em MB (por exemplo, 3).");
+        for (const f of fs) {
+          try {
+            setProgresso(`${f.name}: comprimindo…`);
+            const r = await comprimirPdf(f, { nivel, alvoMB: alvo, paginasComoImagem: comoImagem, aoProgredir: setProgresso });
+            const nome = `${nomeBase(f.name)}-comprimido.pdf`;
+            baixar(r.blob, nome);
+            ok.push(`${nome} (${tamanho(r.antes)} → ${tamanho(r.depois)}${r.depois < r.antes ? `, ${Math.round((1 - r.depois / r.antes) * 100)}% menor` : ""})`);
+            avisos.push(...r.avisos);
+          } catch (e) { erros.push(e.message || String(e)); }
+        }
+      } else if (modo === "separar") {
+        const r = await separarPdf(fs[0], {
+          modo: sepModo, intervalos, separados, cada: Number(cada), maxMB: Number(String(maxMB).replace(",", ".")), aoProgredir: setProgresso,
+        });
+        ok.push(await baixarVarios(r.arquivos, `${nomeBase(fs[0].name)}-partes.zip`));
+        avisos.push(...r.avisos);
+      } else if (modo === "girar") {
+        if (!giros.some((g) => g % 360)) throw new Error("Nenhuma página foi girada. Clique nas páginas (ou em \"girar todas\") antes de salvar.");
+        setProgresso("Gravando o PDF…");
+        const r = await girarPaginas(fs[0], giros);
+        const nome = `${nomeBase(fs[0].name)}-girado.pdf`;
+        baixar(r.blob, nome);
+        ok.push(nome);
+        avisos.push(...r.avisos);
+      } else if (modo === "numerar") {
+        for (const f of fs) {
+          try {
+            setProgresso(`${f.name}: numerando…`);
+            const r = await numerarPaginas(f, { formato, posicao, inicio: Number(inicio) || 1, pularPrimeira, tamanho: tamNum, aoProgredir: setProgresso });
+            const nome = `${nomeBase(f.name)}-numerado.pdf`;
+            baixar(r.blob, nome);
+            ok.push(nome);
+            avisos.push(...r.avisos);
+          } catch (e) { erros.push(e.message || String(e)); }
+        }
       } else if (modo === "pdf-word") {
         for (const f of fs) {
           try {
@@ -114,27 +231,31 @@ export default function Conversor() {
           } catch (e) { erros.push(`"${f.name}": ${e.message || e}`); }
         }
       }
+    } catch (e) {
+      erros.push(e.message || String(e));
     } finally {
       setConvertendo(false);
       setProgresso("");
       setResultado({ ok, erros, avisos });
-      if (ok.length && !erros.length) setArquivos([]);
+      if (ok.length && !erros.length && m.varios) setArquivos([]);
     }
   }
 
   return (
     <div style={{ fontFamily: "sans-serif" }}>
-      <label style={sLabel}>Tipo de conversão</label>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginBottom: 18 }}>
-        {MODOS.map((x) => (
+      {[["Converter", MODOS.filter((x) => !x.grupo)], ["Ferramentas de PDF", MODOS.filter((x) => x.grupo === "pdf")]].map(([rotulo, lista]) => (<div key={rotulo}>
+      <label style={sLabel}>{rotulo}</label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8, marginBottom: 16 }}>
+        {lista.map((x) => (
           <button key={x.id} onClick={() => trocarModo(x.id)} disabled={convertendo}
             style={{ padding: "12px 8px", borderRadius: 12, cursor: convertendo ? "default" : "pointer", textAlign: "center",
               border: modo === x.id ? `2px solid ${GOLD}` : "1px solid rgba(0,0,0,0.12)", background: modo === x.id ? "rgba(154,110,30,0.12)" : "rgba(255,255,255,0.6)" }}>
             <div style={{ fontSize: 22 }}>{x.icone}</div>
-            <div style={{ fontSize: 14, fontWeight: 600, color: modo === x.id ? GOLD : "#2a2a2a", marginTop: 4 }}>{x.de} → {x.para}</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: modo === x.id ? GOLD : "#2a2a2a", marginTop: 4 }}>{x.grupo ? x.titulo : `${x.de} → ${x.para}`}</div>
           </button>
         ))}
       </div>
+      </div>))}
 
       <p style={{ fontSize: 13, color: "#555", margin: "0 0 12px", lineHeight: 1.5 }}>{m.desc}</p>
 
@@ -146,7 +267,7 @@ export default function Conversor() {
         style={{ border: `2px dashed ${arrastando ? GOLD : "rgba(90,122,90,0.45)"}`, borderRadius: 12, padding: "26px 12px", textAlign: "center", cursor: "pointer",
           background: arrastando ? "rgba(154,110,30,0.08)" : "rgba(0,0,0,0.03)", color: "#555", fontSize: 14 }}>
         <div style={{ fontSize: 26, marginBottom: 6 }}>📂</div>
-        Arraste {m.de === "JPG" ? "as imagens" : `o${m.varios ? "s" : ""} arquivo${m.varios ? "s" : ""} ${m.de}`} aqui ou <span style={{ color: GOLD, textDecoration: "underline" }}>clique para escolher</span>
+        Arraste {m.de === "JPG" ? "as imagens" : modo === "juntar" ? "os PDFs e imagens" : `o${m.varios ? "s" : ""} arquivo${m.varios ? "s" : ""} ${m.de}`} aqui ou <span style={{ color: GOLD, textDecoration: "underline" }}>clique para escolher</span>
         <input ref={entrada} type="file" accept={m.aceita} multiple={m.varios} style={{ display: "none" }}
           onChange={(e) => { adicionar(e.target.files); e.target.value = ""; }} />
       </div>
@@ -154,7 +275,7 @@ export default function Conversor() {
       {arquivos.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <label style={{ ...sLabel, marginBottom: 6 }}>{arquivos.length} arquivo{arquivos.length > 1 ? "s" : ""}{modo === "img-pdf" && umPdf && arquivos.length > 1 ? " · ordem das páginas" : ""}</label>
+            <label style={{ ...sLabel, marginBottom: 6 }}>{arquivos.length} arquivo{arquivos.length > 1 ? "s" : ""}{(modo === "img-pdf" && umPdf) || modo === "juntar" ? (arquivos.length > 1 ? " · nessa ordem" : "") : ""}{totalPags ? ` · ${totalPags} página${totalPags > 1 ? "s" : ""}` : ""}</label>
             <button onClick={() => setArquivos([])} disabled={convertendo} style={{ ...sMini, border: "none", textDecoration: "underline", color: GOLD }}>limpar</button>
           </div>
           {arquivos.map((a, i) => (
@@ -162,7 +283,7 @@ export default function Conversor() {
               <span style={{ color: "#888", width: 20 }}>{i + 1}.</span>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.f.name}>{a.f.name}</span>
               <span style={{ color: "#888", fontSize: 12 }}>{tamanho(a.f.size)}</span>
-              {modo === "img-pdf" && arquivos.length > 1 && <>
+              {(modo === "img-pdf" || modo === "juntar") && arquivos.length > 1 && <>
                 <button onClick={() => mover(i, -1)} disabled={convertendo || i === 0} style={sMini} title="Subir">↑</button>
                 <button onClick={() => mover(i, 1)} disabled={convertendo || i === arquivos.length - 1} style={sMini} title="Descer">↓</button>
               </>}
@@ -173,9 +294,9 @@ export default function Conversor() {
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 22px", marginTop: 14 }}>
-        {modo === "img-pdf" && <>
-          <label style={sOpcao}><input type="checkbox" checked={umPdf} onChange={(e) => setUmPdf(e.target.checked)} /> Juntar tudo num só PDF</label>
-          <label style={sOpcao}>Página:
+        {(modo === "img-pdf" || modo === "juntar") && <>
+          {modo === "img-pdf" && <label style={sOpcao}><input type="checkbox" checked={umPdf} onChange={(e) => setUmPdf(e.target.checked)} /> Juntar tudo num só PDF</label>}
+          <label style={sOpcao}>{modo === "juntar" ? "Imagens em página:" : "Página:"}
             <select value={paginaImg} onChange={(e) => setPaginaImg(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
               <option value="a4">A4 com margem</option>
               <option value="imagem">Do tamanho da imagem</option>
@@ -191,6 +312,45 @@ export default function Conversor() {
             </select>
           </label>
         )}
+        {modo === "comprimir" && <>
+          <label style={sOpcao}>Compressão:
+            <select value={nivel} disabled={usarAlvo} onChange={(e) => setNivel(e.target.value)} style={sCampo}>
+              {NIVEIS.map((n) => <option key={n.id} value={n.id}>{n.nome}</option>)}
+            </select>
+          </label>
+          <label style={sOpcao}><input type="checkbox" checked={usarAlvo} onChange={(e) => setUsarAlvo(e.target.checked)} /> Chegar a até
+            <input type="text" inputMode="decimal" value={alvoMB} disabled={!usarAlvo} onChange={(e) => setAlvoMB(e.target.value)} style={{ ...sCampo, width: 46 }} /> MB</label>
+          <label style={sOpcao}><input type="checkbox" checked={comoImagem} onChange={(e) => setComoImagem(e.target.checked)} /> Se precisar, transformar as páginas em imagem</label>
+        </>}
+        {modo === "separar" && <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
+          <label style={sOpcao}><input type="radio" checked={sepModo === "intervalos"} onChange={() => setSepModo("intervalos")} /> Extrair as páginas
+            <input type="text" value={intervalos} placeholder="ex.: 1-3, 5, 8-" onFocus={() => setSepModo("intervalos")} onChange={(e) => setIntervalos(e.target.value)} style={{ ...sCampo, width: 150 }} /></label>
+          {sepModo === "intervalos" && <label style={{ ...sOpcao, marginLeft: 22 }}><input type="checkbox" checked={separados} onChange={(e) => setSeparados(e.target.checked)} /> Cada intervalo num arquivo separado</label>}
+          <label style={sOpcao}><input type="radio" checked={sepModo === "cada"} onChange={() => setSepModo("cada")} /> Dividir a cada
+            <input type="number" min={1} value={cada} onFocus={() => setSepModo("cada")} onChange={(e) => setCada(e.target.value)} style={{ ...sCampo, width: 56 }} /> página(s)</label>
+          <label style={sOpcao}><input type="radio" checked={sepModo === "tamanho"} onChange={() => setSepModo("tamanho")} /> Dividir em partes de até
+            <input type="text" inputMode="decimal" value={maxMB} onFocus={() => setSepModo("tamanho")} onChange={(e) => setMaxMB(e.target.value)} style={{ ...sCampo, width: 46 }} /> MB</label>
+        </div>}
+        {modo === "numerar" && <>
+          <label style={sOpcao}>Formato:
+            <select value={formato} onChange={(e) => setFormato(e.target.value)} style={sCampo}>
+              {Object.entries(FORMATOS).map(([id, f]) => <option key={id} value={id}>{f.nome}</option>)}
+            </select>
+          </label>
+          <label style={sOpcao}>Posição:
+            <select value={posicao} onChange={(e) => setPosicao(e.target.value)} style={sCampo}>
+              {Object.entries(POSICOES).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+            </select>
+          </label>
+          <label style={sOpcao}>Tamanho:
+            <select value={tamNum} onChange={(e) => setTamNum(Number(e.target.value))} style={sCampo}>
+              {[8, 9, 10, 11, 12, 14].map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+          <label style={sOpcao}>Começar em
+            <input type="number" min={1} value={inicio} onChange={(e) => setInicio(e.target.value)} style={{ ...sCampo, width: 60 }} /></label>
+          <label style={sOpcao}><input type="checkbox" checked={pularPrimeira} onChange={(e) => setPularPrimeira(e.target.checked)} /> Não numerar a 1ª página (capa)</label>
+        </>}
         {modo === "pdf-word" && (
           <label style={sOpcao}>Resultado:
             <select value={modoWord} onChange={(e) => setModoWord(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
@@ -201,8 +361,39 @@ export default function Conversor() {
         )}
       </div>
 
+      {modo === "girar" && unico && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 13, color: "#333" }}>
+            Girar todas:
+            <button style={sMini} onClick={() => setGiros((g) => g.map((x) => x - 90))} title="Girar todas para a esquerda">↺ esquerda</button>
+            <button style={sMini} onClick={() => setGiros((g) => g.map((x) => x + 90))} title="Girar todas para a direita">↻ direita</button>
+            <button style={sMini} onClick={() => setGiros((g) => g.map((x) => x + 180))}>⟲ 180°</button>
+            {giros.some((g) => g % 360) && <button style={{ ...sMini, border: "none", textDecoration: "underline", color: GOLD }} onClick={() => setGiros((g) => g.map(() => 0))}>desfazer</button>}
+            {minis.length < giros.length && <span style={{ color: "#888" }}>carregando páginas… {minis.length}/{giros.length}</span>}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(124px, 1fr))", gap: 8, maxHeight: 460, overflowY: "auto", padding: 2 }}>
+            {minis.map((mi, i) => {
+              const g = giros[i] || 0;
+              return (
+                <div key={i} style={{ textAlign: "center", background: g % 360 ? "rgba(154,110,30,0.10)" : "rgba(255,255,255,0.7)", border: `1px solid ${g % 360 ? GOLD : "rgba(0,0,0,0.08)"}`, borderRadius: 8, padding: 6 }}>
+                  <div onClick={() => setGiros((x) => x.map((v, j) => (j === i ? v + 90 : v)))} title="Clique para girar para a direita"
+                    style={{ height: 122, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                    <img src={mi.url} alt={`Página ${i + 1}`} style={{ maxWidth: 112, maxHeight: 112, boxShadow: "0 1px 4px rgba(0,0,0,0.25)", transform: `rotate(${g}deg)`, transition: "transform .2s" }} />
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 4, fontSize: 12, color: "#555" }}>
+                    <button style={sMini} onClick={() => setGiros((x) => x.map((v, j) => (j === i ? v - 90 : v)))} title="Girar para a esquerda">↺</button>
+                    pág. {i + 1}
+                    <button style={sMini} onClick={() => setGiros((x) => x.map((v, j) => (j === i ? v + 90 : v)))} title="Girar para a direita">↻</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <button onClick={converter} disabled={!arquivos.length || convertendo} style={sBtn(!arquivos.length || convertendo)}>
-        {convertendo ? "⏳ Convertendo…" : `Converter para ${m.para}`}
+        {convertendo ? "⏳ Processando…" : m.grupo ? m.botao : `Converter para ${m.para}`}
       </button>
       {progresso && <p style={{ fontSize: 13, color: "#555", margin: "10px 0 0", textAlign: "center" }}>{progresso}</p>}
 
@@ -228,8 +419,12 @@ export default function Conversor() {
           : modo === "pdf-word"
             ? (modoWord === "original"
               ? "Cada página do PDF entra no Word exatamente como é, com timbre, carimbos, assinaturas e imagens. O texto não fica editável. A conversão é feita no seu navegador."
-              : "O Word sai com o texto, negrito, itálico, alinhamento e tamanhos do PDF, para editar; imagens e logotipos não vêm, e páginas escaneadas entram como imagem. Confira antes de usar.")
-            : "A conversão é feita no seu navegador: os arquivos não são enviados ao servidor."}
+              : "O Word sai com o texto, negrito, itálico, alinhamento, tabelas, imagens e campos preenchidos do PDF, para editar; páginas escaneadas entram como imagem. A diagramação pode mudar um pouco: confira antes de usar.")
+            : modo === "comprimir"
+              ? "Reduz as fotos e digitalizações dentro do PDF; texto, timbre e carimbos continuam iguais. \"Transformar as páginas em imagem\" só é usado se o tamanho pedido não for alcançado de outro jeito. Feito no seu navegador."
+              : m.grupo
+                ? "Feito no seu navegador: os arquivos não são enviados ao servidor. O PDF original não é alterado; o resultado é baixado como um arquivo novo."
+                : "A conversão é feita no seu navegador: os arquivos não são enviados ao servidor."}
       </p>
     </div>
   );

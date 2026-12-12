@@ -9,7 +9,7 @@ async function pdfjs() {
   return lib;
 }
 
-async function abrirPdf(arquivo) {
+export async function abrirPdf(arquivo) {
   const lib = await pdfjs();
   try {
     const tarefa = lib.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()), fontExtraProperties: true }); // com o nome real das fontes (negrito/itálico)
@@ -23,11 +23,11 @@ async function abrirPdf(arquivo) {
   }
 }
 
-const canvasParaBlob = (canvas, tipo = "image/jpeg", qualidade = 0.9) =>
+export const canvasParaBlob = (canvas, tipo = "image/jpeg", qualidade = 0.9) =>
   new Promise((ok, erro) => canvas.toBlob((b) => (b ? ok(b) : erro(new Error("imagem grande demais para o navegador"))), tipo, qualidade));
 
 // Desenha a página do PDF numa imagem (fundo branco).
-async function desenharPagina(pagina, escala) {
+export async function desenharPagina(pagina, escala) {
   const vp = pagina.getViewport({ scale: escala });
   const canvas = document.createElement("canvas");
   canvas.width = Math.floor(vp.width);

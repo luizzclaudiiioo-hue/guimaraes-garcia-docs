@@ -40,10 +40,29 @@ A aba **🔄 Converter** faz as conversões do dia a dia:
   para caber no limite de 4,5 MB da Vercel.
 - **PDF → Word**: por padrão, cada página entra no `.docx` como imagem, idêntica ao PDF
   (timbre, carimbos, assinaturas). A opção "Texto editável" monta o texto com negrito,
-  itálico, tamanhos, alinhamento e recuos; páginas escaneadas entram como imagem.
+  itálico, tamanhos, alinhamento, recuos, tabelas, imagens e campos de formulário
+  preenchidos; páginas escaneadas entram como imagem.
 
-Nenhuma conversão usa IA. JPG ↔ PDF e PDF → Word acontecem no navegador, sem enviar o
-arquivo ao servidor. Código: `src/Conversor.jsx` e `src/conversoes.js`.
+E as ferramentas de PDF:
+
+- **Juntar**: vários PDFs (e fotos/prints) num PDF só, na ordem da lista.
+- **Comprimir**: reduz as fotos e digitalizações dentro do PDF (níveis leve, recomendada,
+  forte e máxima) sem mexer no texto. Com "Chegar a até X MB", tenta do nível mais leve
+  ao mais forte até caber; se nem assim couber e a opção estiver marcada, transforma as
+  páginas em imagem. Mostra o tamanho antes e depois.
+- **Separar**: extrai páginas por intervalo (`1-3, 5, 8-`), juntas ou um arquivo por
+  intervalo; divide a cada N páginas; ou em partes de até X MB (útil para o limite de
+  envio dos tribunais). Várias partes são baixadas num `.zip`.
+- **Girar**: miniaturas das páginas; clique para girar cada uma, ou gire todas.
+- **Numerar**: "Página 1 de 10", "1", "1/10" ou "Fls. 1", na posição escolhida, começando
+  em qualquer número e, se quiser, sem numerar a capa. Funciona em páginas deitadas.
+
+PDFs protegidos contra edição entram como imagem (com aviso). Se o PDF tiver assinatura
+digital, o app avisa que o arquivo novo não mantém a validade da assinatura.
+
+Nenhuma conversão usa IA. Tudo, menos Word → PDF, acontece no navegador, sem enviar o
+arquivo ao servidor. Código: `src/Conversor.jsx`, `src/conversoes.js` e
+`src/ferramentasPdf.js`.
 
 ## Editor de Texto
 
