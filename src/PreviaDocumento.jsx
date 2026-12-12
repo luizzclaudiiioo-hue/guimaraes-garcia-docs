@@ -26,7 +26,52 @@ function cssFontes(embutidas) {
   return [face(fonte400, 400, "normal", ""), face(fonte400i, 400, "italic", "Italic"), face(fonte700, 700, "normal", "Bold"), face(fonte700i, 700, "italic", "Bold Italic")].join("\n");
 }
 
-const OPCOES_RENDER = { className: "docx", inWrapper: true, breakPages: true, renderHeaders: true, renderFooters: true };
+// experimental: calcula as tabulações (sem isso cada tabulação vira um espaço fixo).
+const OPCOES_RENDER = { className: "docx", inWrapper: true, breakPages: true, renderHeaders: true, renderFooters: true, experimental: true };
+
+// Altura de uma linha "simples" no Word, em proporção ao tamanho da letra: vem das medidas
+// de cada fonte. O espaçamento "1,5" do Word é 1,5 × esse valor; o navegador, sem isto,
+// usaria 1,5 × o tamanho da letra e as linhas ficariam mais juntas que no Word.
+const LINHA_SIMPLES = [
+  [/calibri|carlito/i, 1.221], [/cambria|caladea/i, 1.172], [/book antiqua|palatino/i, 1.172],
+  [/segoe/i, 1.33], [/century gothic/i, 1.225], [/verdana/i, 1.215], [/tahoma/i, 1.207],
+  [/georgia|gelasio/i, 1.136], [/courier/i, 1.133], [/garamond/i, 1.127],
+];
+const linhaSimples = (familia) => LINHA_SIMPLES.find(([re]) => re.test(familia))?.[1] ?? 1.15; // Arial, Times e afins: 1,15
+
+// Acertos no que o docx-preview desenha, para ficar como no Word:
+// 1) o estilo padrão de parágrafo ("Normal") não chegava ao texto: a regra saía como
+//    ".docx p, p.docx_normal span" e a fonte/tamanho ficavam no <p>, perdendo para o padrão
+//    do documento aplicado em cada <span>;
+// 2) espaçamento entre linhas "múltiplo" passa a considerar a fonte (LINHA_SIMPLES), e
+//    "pelo menos X pt" passa a ser o maior entre X e a linha simples;
+// 3) espera o cálculo das tabulações, que o docx-preview faz meio segundo depois.
+async function acertarDocx(container) {
+  // Espaçamento "múltiplo" (1,5 etc.) e "pelo menos X pt": o docx-preview somava X ao tamanho
+  // da letra (calc(100% + X)), deixando contratos quase em espaço duplo.
+  const multiplo = (css) => css
+    .replace(/line-height:\s*([\d.]+)\s*(;|$|})/g, (_, n, fim) => `line-height: calc(${n} * var(--linha-simples, 1.15))${fim}`)
+    .replace(/line-height:\s*calc\(100% \+ ([\d.]+(?:pt|px))\)/g, (_, min) => `line-height: max(${min}, calc(var(--linha-simples, 1.15) * 1em))`);
+  for (const st of container.querySelectorAll("style")) {
+    let css = st.textContent;
+    if (!css.includes(".docx")) continue;
+    css = css.replace(/\.docx (\w+), (\w+)\.(docx_[\w-]+) ([^{},]+)\{/g, (_, alvo, alvo2, classe, filho) => `.docx :where(${alvo}) ${filho.trim()}, ${alvo2}.${classe} ${filho}{`);
+    // Estilo de tabela não vence o estilo do parágrafo (no Word, o "Normal" prevalece dentro da tabela).
+    css = css.replace(/(table\.docx_[\w-]+) (p|span)\b/g, ":where($1) $2");
+    // Listas numeradas: o número ocupa o recuo deslocado, e o texto começa alinhado, como no Word.
+    const recuos = {};
+    css.replace(/p\.(docx-num-[\w-]+) \{[^}]*text-indent:\s*-([\d.]+pt)/g, (_, cls, rec) => { recuos[cls] = rec; return ""; });
+    css = css.replace(/p\.(docx-num-[\w-]+):before \{/g, (m, cls) => (recuos[cls] ? `${m} display: inline-block; min-width: ${recuos[cls]}; text-indent: 0;` : m));
+    st.textContent = multiplo(css);
+  }
+  for (const el of container.querySelectorAll("[style*='line-height']")) el.setAttribute("style", multiplo(el.getAttribute("style")));
+  // Cada parágrafo usa a medida da fonte do seu texto (a do primeiro trecho com letras).
+  for (const p of container.querySelectorAll("section.docx p")) {
+    const trecho = [...p.querySelectorAll("span")].find((s) => s.textContent.trim()) || p;
+    p.style.setProperty("--linha-simples", String(linhaSimples(getComputedStyle(trecho).fontFamily)));
+  }
+  if (container.querySelector("[class$='-tab-stop']")) await new Promise((ok) => setTimeout(ok, 650));
+}
 
 const px = (v) => parseFloat(v) || 0;
 
@@ -180,6 +225,7 @@ export async function docxParaPdf(blob, nome = "documento") {
   document.body.appendChild(oculto);
   try {
     await renderAsync(blob, oculto, null, { ...OPCOES_RENDER, ignoreLastRenderedPageBreak: true, useBase64URL: true });
+    await acertarDocx(oculto);
     if (!oculto.querySelector("section.docx")) throw new Error("documento vazio ou inválido");
     await document.fonts.ready;
     return await pdfNoServidor(oculto, nome);
@@ -207,6 +253,7 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
     let ativo = true;
     setStatus("carregando");
     renderAsync(blob, docRef.current, null, { ...OPCOES_RENDER, ignoreLastRenderedPageBreak: false })
+      .then(() => acertarDocx(docRef.current))
       .then(() => ativo && setStatus("ok"))
       .catch(() => ativo && setStatus("erro"));
     return () => { ativo = false; };
@@ -259,6 +306,7 @@ export default function PreviaDocumento({ blob, nomeArquivo, titulo, onVoltar, o
     document.body.appendChild(oculto);
     try {
       await renderAsync(blob, oculto, null, { ...OPCOES_RENDER, ignoreLastRenderedPageBreak: true });
+      await acertarDocx(oculto);
       await document.fonts.ready;
       const html = htmlImpressao(oculto, nomeArquivo);
       janela.document.open();
