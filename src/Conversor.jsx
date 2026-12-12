@@ -61,7 +61,7 @@ const novoItem = (f) => ({ id: Math.random().toString(36).slice(2), f });
 
 const sCampo = { padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13 };
 
-export default function Conversor({ modoInicial }) {
+export default function Conversor({ modoInicial, pedido, onAbrirNoEditor }) {
   const [modo, setModo] = useState(modoInicial || "img-pdf");
   const [arquivos, setArquivos] = useState([]);
   const [convertendo, setConvertendo] = useState(false);
@@ -155,6 +155,23 @@ export default function Conversor({ modoInicial }) {
     setGerados([]);
     setProgresso("");
   }
+
+  // A tela fica aberta ao trocar pelo menu: um pedido novo (atalho do menu ou arquivo mandado
+  // por outra tela) troca a função sem perder o que já estava aqui.
+  const pedidoVisto = useRef(null);
+  useEffect(() => {
+    if (!pedido || pedidoVisto.current === pedido.id) return;
+    pedidoVisto.current = pedido.id;
+    if (!pedido.arquivos?.length) { if (pedido.modo !== modo) trocarModo(pedido.modo); return; }
+    const nm = MODOS.find((x) => x.id === pedido.modo);
+    const fs = pedido.arquivos.filter((f) => confere(pedido.modo, f));
+    setModo(pedido.modo);
+    setArquivos((a) => (nm.varios ? [...a.filter((x) => confere(pedido.modo, x.f)), ...fs.map(novoItem)] : fs.slice(0, 1).map(novoItem)));
+    setEtapas([]);
+    setResultado(null);
+    setGerados([]);
+    setProgresso("");
+  }, [pedido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leva o resultado da última etapa para outra função, sem escolher o arquivo de novo.
   function continuarCom(id) {
@@ -553,7 +570,7 @@ export default function Conversor({ modoInicial }) {
           {gerados.length > 0 && (() => {
             const fs = gerados.map(comoArquivo);
             const destinos = MODOS.filter((x) => fs.some((f) => confere(x.id, f)));
-            if (!destinos.length) return null;
+            if (!destinos.length && !(onAbrirNoEditor && fs.some((f) => /\.docx$/i.test(f.name)))) return null;
             return (
               <div style={{ background: "rgba(154,110,30,0.08)", border: `1px solid rgba(154,110,30,0.35)`, borderRadius: 8, padding: "10px 12px", marginBottom: 8, color: "#4a3a1a" }}>
                 <div style={{ marginBottom: 6 }}>
@@ -561,6 +578,9 @@ export default function Conversor({ modoInicial }) {
                   {etapas.length > 0 && <span style={{ color: "#777", fontSize: 12 }}> · já feito: {etapas.join(" → ")}</span>}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {onAbrirNoEditor && fs.some((f) => /\.docx$/i.test(f.name)) && (
+                    <button onClick={() => onAbrirNoEditor(fs.find((f) => /\.docx$/i.test(f.name)))} style={{ ...sMini, background: "#fff", padding: "4px 10px", fontSize: 13 }}>✏️ Abrir no editor de texto</button>
+                  )}
                   {destinos.map((x) => (
                     <button key={x.id} onClick={() => continuarCom(x.id)} style={{ ...sMini, background: "#fff", padding: "4px 10px", fontSize: 13 }}>
                       {x.icone} {x.grupo ? x.titulo : `${x.de} → ${x.para}`}

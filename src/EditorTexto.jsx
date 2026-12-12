@@ -471,7 +471,7 @@ const CSS_TELA = `
 .ed-texto hr.secao[data-orient="retrato"]::after { content: "Quebra de seção · páginas seguintes em retrato"; }
 `;
 
-export default function EditorTexto() {
+export default function EditorTexto({ recebido, onEnviar } = {}) {
   const [docs, setDocs] = useState(() => {
     const salvos = ler(CHAVE, null);
     return salvos?.length ? salvos : [novoDoc(undefined, docPadrao())];
@@ -1827,6 +1827,14 @@ export default function EditorTexto() {
     if (f) await carregarArquivo(f, null);
   }
 
+  // Arquivo mandado por outra tela do app (Documentos, Conversor): abre como documento novo.
+  const recebidoVisto = useRef(null);
+  useEffect(() => {
+    if (!recebido?.file || recebidoVisto.current === recebido.id) return;
+    recebidoVisto.current = recebido.id;
+    carregarArquivo(recebido.file, null);
+  }, [recebido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function carregarArquivo(f, handle) {
     const nome = f.name.replace(/\.[^.]+$/, "");
     const vinculo = handle ? { arquivo: f.name, alterado: false } : {};
@@ -2085,7 +2093,8 @@ export default function EditorTexto() {
   // Exportar PDF: o servidor gera o arquivo (Chromium) e ele é baixado direto. A página vai
   // completa, com o montador de páginas e as fontes embutidos (o servidor não acessa a rede).
   const [gerandoPdf, setGerandoPdf] = useState(false);
-  async function exportarPdf() {
+  // enviar: em vez de baixar, leva o PDF para as ferramentas de PDF do app (juntar, numerar…).
+  async function exportarPdf(enviar = false) {
     if (gerandoPdf) return;
     setGerandoPdf(true);
     setMsg("Gerando o PDF…");
@@ -2108,7 +2117,10 @@ export default function EditorTexto() {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || (r.status === 404 ? "o servidor de PDF não está disponível aqui" : `erro ${r.status}`));
       }
-      baixar(await r.blob(), `${(atual.nome || "documento").replace(/[\\/:*?"<>|]/g, "-")}.pdf`);
+      const nomePdf = `${(atual.nome || "documento").replace(/[\\/:*?"<>|]/g, "-")}.pdf`;
+      const pdf = await r.blob();
+      if (enviar === true && onEnviar) { onEnviar([new File([pdf], nomePdf, { type: "application/pdf" })], "juntar"); setMsg(""); return; }
+      baixar(pdf, nomePdf);
       setMsg("PDF baixado.");
     } catch (e) {
       setMsg(`Não foi possível gerar o PDF direto (${e.message}). Use Arquivo › Imprimir (Ctrl+P) e escolha "Salvar como PDF".`);
@@ -2449,9 +2461,12 @@ export default function EditorTexto() {
             <Btn grande icone="@salvarModelo" rotulo="Salvar como Modelo" onClick={() => setDialogo({ tipo: "salvarModelo", doc: docAgora() })} title="Guardar este documento como modelo de peça (os campos «…» são perguntados ao usar)" />
           </Grupo>
           <Grupo titulo="Imprimir">
-            <Btn grande icone="@pdf" rotulo={gerandoPdf ? "Gerando…" : "Exportar PDF"} onClick={exportarPdf} title="Gera e baixa o PDF com as páginas como no Word (cabeçalho, rodapé, notas e números de página)" />
+            <Btn grande icone="@pdf" rotulo={gerandoPdf ? "Gerando…" : "Exportar PDF"} onClick={() => exportarPdf()} title="Gera e baixa o PDF com as páginas como no Word (cabeçalho, rodapé, notas e números de página)" />
             <Btn grande icone="@imprimir" rotulo="Imprimir" onClick={() => imprimir()} title="Ctrl+P" />
           </Grupo>
+          {onEnviar && <Grupo titulo="Enviar para">
+            <Btn grande icone="@pdf" rotulo="Ferramentas de PDF" onClick={() => exportarPdf(true)} title="Gera o PDF e abre nas ferramentas de PDF do app (juntar com outros arquivos, numerar, comprimir…), sem baixar" />
+          </Grupo>}
           <Grupo titulo="Gerenciar">
             <Btn grande icone="@excluir" rotulo="Excluir" onClick={excluir} title="Excluir este documento do navegador" />
             <Btn grande icone="@opcoes" rotulo="Opções" onClick={() => setDialogo({ tipo: "opcoes" })} title="Seu nome, padrões dos documentos novos, correção automática e exibição" />

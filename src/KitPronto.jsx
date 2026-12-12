@@ -9,7 +9,7 @@ const sBtnAcao = (primario, dis) => ({ flex: "1 1 200px", padding: "12px 0", bor
   border: primario ? "none" : `1px solid ${GOLD}`, background: primario ? `linear-gradient(135deg, ${GOLD}, ${GOLD_L})` : "rgba(255,255,255,0.7)", color: primario ? "#1a2940" : GOLD });
 const sMini = { background: "#fff", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 6, cursor: "pointer", fontSize: 12, padding: "4px 9px", fontFamily: "sans-serif", color: "#444" };
 
-export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoCliente }) {
+export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoCliente, onEnviar }) {
   const [vendo, setVendo] = useState(null);
   const [ocupado, setOcupado] = useState("");
   const [erro, setErro] = useState("");
@@ -47,9 +47,20 @@ export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoClie
     baixar(r.blob, `Documentos_${cliente.replace(/\s+/g, "_")}.pdf`);
   });
 
+  // Leva todos os PDFs para as ferramentas de PDF do app (juntar com outros arquivos, numerar…).
+  const enviarPdfs = () => executar("enviar", async () => {
+    const arquivos = [];
+    for (const [i, d] of docs.entries()) {
+      setOcupado(`enviar:${i + 1}`);
+      arquivos.push(new File([await pdfDe(i)], `${d.nome}.pdf`, { type: "application/pdf" }));
+    }
+    onEnviar(arquivos, "juntar");
+  });
+  const paraEditor = (d) => onEnviar([new File([d.blob], `${d.nome}.docx`, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })], "texto");
+
   if (vendo !== null) {
     const d = docs[vendo];
-    return <PreviaDocumento blob={d.blob} nomeArquivo={d.nome} titulo={d.titulo} textoVoltar="← Voltar à lista" onVoltar={() => setVendo(null)} onNovo={onNovo} onMesmoCliente={onMesmoCliente} />;
+    return <PreviaDocumento blob={d.blob} nomeArquivo={d.nome} titulo={d.titulo} textoVoltar="← Voltar à lista" onVoltar={() => setVendo(null)} onNovo={onNovo} onMesmoCliente={onMesmoCliente} onEnviar={onEnviar} />;
   }
 
   const progresso = (chave) => { const [k, n] = ocupado.split(":"); return k === chave ? (n ? ` ${n}/${docs.length}…` : "…") : ""; };
@@ -66,6 +77,12 @@ export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoClie
         <button onClick={() => baixarZip(false)} disabled={!!ocupado} style={sBtnAcao(false, ocupado && ocupado !== "zip-word")}>{ocupado === "zip-word" ? "⏳ Preparando…" : "📄 Todos em Word (.zip)"}</button>
         <button onClick={() => baixarZip(true)} disabled={!!ocupado} style={sBtnAcao(false, ocupado && !ocupado.startsWith("zip-pdf"))}>{ocupado.startsWith("zip-pdf") ? `⏳ Gerando PDFs${progresso("zip-pdf")}` : "🗂️ PDFs separados (.zip)"}</button>
       </div>
+      {onEnviar && (
+        <div style={{ margin: "-4px 0 14px", fontSize: 13, color: "#555" }}>
+          <button onClick={enviarPdfs} disabled={!!ocupado} style={{ ...sMini, background: "#fff", padding: "6px 12px", fontSize: 13 }}>{ocupado.startsWith("enviar") ? `⏳ Gerando PDFs${progresso("enviar")}` : "📚 Levar todos para as ferramentas de PDF"}</button>
+          <span style={{ marginLeft: 8 }}>para juntar com outros arquivos, numerar ou comprimir.</span>
+        </div>
+      )}
       {erro && <p style={{ fontSize: 13, color: "#8a3a1a", margin: "0 0 12px" }}>❌ {erro}</p>}
 
       {docs.map((d, i) => (
@@ -73,6 +90,7 @@ export default function KitPronto({ docs, cliente, onVoltar, onNovo, onMesmoClie
           <span style={{ fontSize: 20 }}>{d.icone}</span>
           <span style={{ flex: 1, minWidth: 160, fontSize: 14, color: "#2a2a2a" }}>{d.titulo}</span>
           <button style={sMini} onClick={() => setVendo(i)}>👁 Ver</button>
+          {onEnviar && <button style={sMini} onClick={() => paraEditor(d)} title="Abrir no editor de texto do app">✏️ Editar</button>}
           <button style={sMini} onClick={() => baixar(d.blob, `${d.nome}.docx`)}>⬇ Word</button>
           <button style={sMini} disabled={!!ocupado} onClick={() => executar(`pdf${i}`, async () => baixar(await pdfDe(i), `${d.nome}.pdf`))}>{ocupado === `pdf${i}` ? "⏳ PDF…" : "⬇ PDF"}</button>
         </div>

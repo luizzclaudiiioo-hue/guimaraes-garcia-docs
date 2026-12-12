@@ -134,7 +134,10 @@ const CSS_LAYOUT = `
   body { margin: 0; background: #d4dbd4; }
   .lay { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; font-family: Georgia, serif; color: #2a2a2a; background: #d4dbd4; }
   .lay-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; background: #eceee9; border-right: 1px solid rgba(154,110,30,0.2); padding: 18px 12px; }
-  .lay-side img { width: 100%; display: block; margin: 0 0 18px; }
+  .lay-marca { text-align: center; padding: 2px 0 14px; margin: 0 0 12px; border-bottom: 1px solid rgba(154,110,30,0.35); }
+  .lay-marca svg { display: block; margin: 0 auto; }
+  .lay-marca-nome { font-family: Georgia, "DejaVu Serif", serif; color: #5c3d0e; font-size: 15.5px; line-height: 1.2; white-space: nowrap; margin-top: 6px; }
+  .lay-marca-sub { font-family: sans-serif; color: #2b4a1c; font-size: 9px; font-weight: 600; letter-spacing: 0.26em; margin-top: 7px; }
   .lay-item { display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; padding: 9px 12px; margin-bottom: 3px; border: none; border-radius: 20px; background: transparent; color: #9a6e1e; font-size: 14px; font-family: sans-serif; cursor: pointer; text-align: left; }
   .lay-item:hover { background: rgba(154,110,30,0.10); }
   .lay-item.on { background: #9a6e1e; color: #fff; }
@@ -151,10 +154,12 @@ const CSS_LAYOUT = `
   @media (min-width: 761px) {
     .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); }
     .lay-compacto .lay-side { padding: 12px 6px; }
-    .lay-compacto .lay-side img, .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
+    .lay-compacto .lay-marca-nome, .lay-compacto .lay-marca-sub, .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
     .lay-compacto .lay-sec { font-size: 0; padding: 0; margin: 8px 6px; border-top: 1px solid rgba(154,110,30,0.25); }
     .lay-compacto .lay-item { justify-content: center; padding: 8px 0; font-size: 18px; position: relative; }
     .lay-compacto .lay-badge { position: absolute; top: 0; right: 0; font-size: 9px; padding: 0 4px; }
+    .lay-compacto .lay-marca { padding-bottom: 8px; }
+    .lay-compacto .lay-marca svg { width: 24px; height: 28px; }
     .lay-compacto .lay-main { padding: 12px 14px; }
   }
   @media (max-width: 760px) {
@@ -173,6 +178,21 @@ const CSS_LAYOUT = `
 `;
 
 // Menu lateral (computador) e barra de botões embaixo (celular).
+// Logotipo do menu lateral: símbolo desenhado (fica nítido em qualquer tela) e o nome em texto,
+// quebrado em linhas para caber na largura do menu.
+function Marca() {
+  return (
+    <div className="lay-marca" role="img" aria-label="Luiz Claudio Guimarães Rehem de Matos · Advocacia Estratégica">
+      <svg width="40" height="46" viewBox="0 0 30 34" aria-hidden="true">
+        <rect x="5" y="1" width="4" height="32" rx="2" fill="#2b4a1c" /><rect x="18" y="1" width="4" height="32" rx="2" fill="#2b4a1c" />
+        <rect x="0" y="9" width="17" height="3" rx="1.5" fill="#9a6d1e" /><rect x="13" y="22" width="17" height="3" rx="1.5" fill="#9a6d1e" />
+      </svg>
+      <div className="lay-marca-nome">Luiz Claudio Guimarães<br />Rehem de Matos</div>
+      <div className="lay-marca-sub">ADVOCACIA ESTRATÉGICA</div>
+    </div>
+  );
+}
+
 function Navegacao({ aba, irPara }) {
   const { comPrazo, lista, lidas } = useDados();
   const [mais, setMais] = useState(false);
@@ -184,7 +204,7 @@ function Navegacao({ aba, irPara }) {
   return (
     <>
       <aside className="lay-side">
-        <img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" />
+        <Marca />
         {MENU.map((m, i) => m.sec
           ? <div key={i} className="lay-sec">{m.sec}</div>
           : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)} title={m.nome}>
@@ -213,6 +233,11 @@ export default function App() {
   const [autenticado, setAutenticado] = useState(false);
   const [aba, setAba] = useState("inicio");
   const [conversorModo, setConversorModo] = useState("img-pdf");
+  // As telas já abertas continuam montadas (só escondidas): trocar pelo menu não perde o arquivo.
+  const [abertas, setAbertas] = useState(["inicio"]);
+  const [pedidoConversor, setPedidoConversor] = useState(null); // { id, modo, arquivos? }
+  const [recebidoEditor, setRecebidoEditor] = useState(null); // { id, file }
+  useEffect(() => { setAbertas((a) => (a.includes(aba) ? a : [...a, aba])); }, [aba]);
   const [senha, setSenha] = useState("");
   const [erroSenha, setErroSenha] = useState(false);
   const [tipo, setTipo] = useState(null);
@@ -408,7 +433,14 @@ export default function App() {
   }
   function abrirFerramenta(id) {
     if (id === "texto") return irPara("texto");
-    setConversorModo(id); setAba("conversor"); window.scrollTo(0, 0);
+    setConversorModo(id); setPedidoConversor({ id: Date.now(), modo: id }); setAba("conversor"); window.scrollTo(0, 0);
+  }
+  // Manda arquivos de uma tela para outra: destino "texto" (editor) ou uma função do conversor.
+  function enviarPara(arquivos, destino) {
+    if (!arquivos?.length) return;
+    if (destino === "texto") { setRecebidoEditor({ id: Date.now(), file: arquivos[0] }); setAba("texto"); }
+    else { setConversorModo(destino); setPedidoConversor({ id: Date.now(), modo: destino, arquivos }); setAba("conversor"); }
+    window.scrollTo(0, 0);
   }
 
   const camposCliente = [
@@ -444,27 +476,27 @@ export default function App() {
 
         {aba === "inicio" && <Inicio irPara={irPara} abrirDocumento={abrirDocumento} abrirFerramenta={abrirFerramenta} />}
 
-        {aba === "prazos" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "20px 18px", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+        {abertas.includes("prazos") && (
+          <div hidden={aba !== "prazos"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "20px 18px", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Suspense fallback={carregandoAba}><Publicacoes modo="prazos" onIrPara={irPara} /></Suspense>
           </div>
         )}
 
-        {aba === "publicacoes" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+        {abertas.includes("publicacoes") && (
+          <div hidden={aba !== "publicacoes"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Suspense fallback={carregandoAba}><Publicacoes modo="publicacoes" onIrPara={irPara} onAbrirCalculadora={() => irPara("prazos")} /></Suspense>
           </div>
         )}
 
-        {aba === "conversor" && (
-          <div style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
-            <Suspense fallback={carregandoAba}><Conversor key={conversorModo} modoInicial={conversorModo} /></Suspense>
+        {abertas.includes("conversor") && (
+          <div hidden={aba !== "conversor"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
+            <Suspense fallback={carregandoAba}><Conversor modoInicial={conversorModo} pedido={pedidoConversor} onAbrirNoEditor={(f) => enviarPara([f], "texto")} /></Suspense>
           </div>
         )}
 
-        {aba === "texto" && (
-          <div>
-            <Suspense fallback={carregandoAba}><EditorTexto /></Suspense>
+        {abertas.includes("texto") && (
+          <div hidden={aba !== "texto"}>
+            <Suspense fallback={carregandoAba}><EditorTexto recebido={recebidoEditor} onEnviar={enviarPara} /></Suspense>
           </div>
         )}
 
@@ -695,7 +727,7 @@ export default function App() {
           )}
 
           {etapa === "pronto" && kit && kitDocs.length > 0 && (
-            <KitPronto docs={kitDocs} cliente={dados?.nome || "cliente"} onVoltar={() => setEtapa(etapaAnteriorAoGerar())} onNovo={resetar} onMesmoCliente={mesmoCliente} />
+            <KitPronto onEnviar={enviarPara} docs={kitDocs} cliente={dados?.nome || "cliente"} onVoltar={() => setEtapa(etapaAnteriorAoGerar())} onNovo={resetar} onMesmoCliente={mesmoCliente} />
           )}
           {etapa === "pronto" && !kit && documento && (
             <PreviaDocumento
@@ -705,6 +737,7 @@ export default function App() {
               onVoltar={() => setEtapa(etapaAnteriorAoGerar())}
               onNovo={resetar}
               onMesmoCliente={tipo === "habilitacao" && !dados?.cpf ? undefined : mesmoCliente}
+              onEnviar={enviarPara}
             />
           )}
         </div>
