@@ -58,6 +58,8 @@ export default function Publicacoes() {
   const [inicio, setInicio] = useState(diasAtras(7));
   const [fim, setFim] = useState(isoLocal(new Date()));
   const [lista, setLista] = useState(null);
+  const [totalDjen, setTotalDjen] = useState(0);
+  const [incompleto, setIncompleto] = useState(false);
   const [lidas, setLidas] = useState(() => ler("pub_lidas", {}));
   const [soNaoLidas, setSoNaoLidas] = useState(true);
   const [abertas, setAbertas] = useState({});
@@ -82,6 +84,7 @@ export default function Publicacoes() {
 
   // Prazo de cada publicação: o escolhido, o que aparece no texto, ou o padrão.
   function prazoDe(p) {
+    if (p.cancelada) return { dias: 0, origem: "cancelada" };
     const escolhido = prazos[p.id]?.dias;
     const doTexto = prazoNoTexto(p.texto);
     const dias = escolhido ?? doTexto ?? prazoPadrao;
@@ -97,12 +100,15 @@ export default function Publicacoes() {
     try {
       const params = new URLSearchParams({ oab, uf, inicio, fim });
       const res = await fetch(`/api/publicacoes?${params}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erro na consulta.");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error(data?.error || `Erro na consulta (${res.status}). Tente de novo.`);
       setLista(data.publicacoes.map((p) => ({ ...p, texto: textoPlano(p.texto) })));
+      setTotalDjen(data.total || data.publicacoes.length);
+      setIncompleto(!!data.incompleto);
     } catch (e) {
       setErro(e.message);
       setLista(null);
+      setIncompleto(false);
     } finally {
       setCarregando(false);
     }
@@ -134,7 +140,7 @@ export default function Publicacoes() {
     }
   }
 
-  const naoLidas = lista ? lista.filter((p) => !lidas[p.id]).length : 0;
+  const naoLidas = lista ? lista.filter((p) => !lidas[p.id] && !p.cancelada).length : 0;
   const comPrazo = lista ? lista.map((p) => ({ p, pz: prazoDe(p) })) : [];
   const visiveis = comPrazo.filter(({ p }) => !soNaoLidas || !lidas[p.id])
     .sort((a, b) => (porVencimento ? (a.pz.vencimento ? a.pz.vencimento.getTime() : Infinity) - (b.pz.vencimento ? b.pz.vencimento.getTime() : Infinity) : 0));
@@ -169,7 +175,7 @@ export default function Publicacoes() {
       {lista && (
         <>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "24px 0 12px", fontFamily: "sans-serif", fontSize: 13, color: "#555555" }}>
-            <span>{lista.length} publicação(ões) · <strong style={{ color: GOLD }}>{naoLidas} não lida(s)</strong>{urgentes > 0 && <> · <strong style={{ color: "#8a3a1a" }}>⏰ {urgentes} vencendo em até 3 dias úteis</strong></>}</span>
+            <span>{incompleto ? `${lista.length} de ${totalDjen}` : lista.length} publicação(ões) · <strong style={{ color: GOLD }}>{naoLidas} não lida(s)</strong>{urgentes > 0 && <> · <strong style={{ color: "#8a3a1a" }}>⏰ {urgentes} vencendo em até 3 dias úteis</strong></>}</span>
             <span style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <label style={{ cursor: "pointer" }}>
                 <input type="checkbox" checked={porVencimento} onChange={(e) => { setPorVencimento(e.target.checked); gravar("pub_por_vencimento", e.target.checked); }} /> Ordenar por vencimento
@@ -183,6 +189,13 @@ export default function Publicacoes() {
             <label>Prazo padrão: <input type="number" min={0} max={120} value={prazoPadrao} onChange={(e) => { const v = Math.max(0, Number(e.target.value) || 0); setPrazoPadrao(v); gravar("pub_prazo_padrao", v); }} style={sMiniInput} /> dias úteis <span style={{ color: "#888" }}>(quando a publicação não diz o prazo; CPC, art. 218, § 3º: 5 dias)</span></label>
             <button onClick={() => setVerFeriados((v) => !v)} style={{ ...sLink, fontSize: 12 }}>{verFeriados ? "Fechar" : `Feriados locais e suspensões${extras.size ? ` (${extras.size})` : ""}`}</button>
           </div>
+          {incompleto && (
+            <p style={{ fontFamily: "sans-serif", fontSize: 13, color: "#8a3a1a", background: "rgba(138,58,26,0.08)", borderRadius: 8, padding: "8px 12px", margin: "0 0 12px" }}>
+              {lista.length === 0
+                ? <>⚠️ O DJEN informa {totalDjen} publicação(ões) neste período, mas não devolveu a lista. Tente de novo em alguns minutos ou confira no site comunica.pje.jus.br.</>
+                : <>⚠️ O DJEN tem {totalDjen} publicações neste período, mas só {lista.length} vieram nesta busca. Reduza o período (por exemplo, um mês de cada vez) para ver todas.</>}
+            </p>
+          )}
           {verFeriados && (
             <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", marginBottom: 14, background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px" }}>
               Já contam: fins de semana, feriados nacionais, Carnaval, Sexta-feira Santa, Corpus Christi e o recesso de 20/12 a 20/01 (CPC, art. 220).
@@ -212,8 +225,9 @@ export default function Publicacoes() {
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontFamily: "sans-serif", fontSize: 12, color: "#555555", marginBottom: 6 }}>
                   <span><strong style={{ color: GOLD }}>{dataBR(p.data)}</strong> · {p.tribunal} · {p.tipo}</span>
                   <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    {p.cancelada && <span style={{ color: "#8a3a1a", background: "rgba(138,58,26,0.12)", borderRadius: 10, padding: "1px 8px", fontWeight: "bold" }} title={p.motivoCancelamento || undefined}>CANCELADA</span>}
                     {sit && !lida && <span style={{ color: sit.cor, background: sit.fundo, borderRadius: 10, padding: "1px 8px", fontWeight: "bold" }}>⏰ {sit.texto}</span>}
-                    {!lida && <span style={{ color: GOLD, fontWeight: "bold" }}>● NOVA</span>}
+                    {!lida && !p.cancelada && <span style={{ color: GOLD, fontWeight: "bold" }}>● NOVA</span>}
                   </span>
                 </div>
                 <div style={{ fontSize: 15, fontWeight: "bold", marginBottom: 4, wordBreak: "break-word" }}>{p.processo || "Processo não informado"}</div>
@@ -224,6 +238,11 @@ export default function Publicacoes() {
                 <div style={{ fontFamily: "sans-serif", fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                   {aberta || !longo ? p.texto : p.texto.slice(0, 400) + "…"}
                 </div>
+                {p.cancelada ? (
+                <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#8a3a1a", margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: "rgba(138,58,26,0.08)" }}>
+                  Publicação cancelada pelo tribunal{p.motivoCancelamento ? `: ${p.motivoCancelamento}` : ""}. Sem prazo a contar.
+                </div>
+                ) : (
                 <div style={{ fontFamily: "sans-serif", fontSize: 12, color: "#444", margin: "0 0 10px", padding: "8px 10px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
                   <span>⏱ Prazo: <input type="number" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.max(0, Number(e.target.value) || 0))} style={sMiniInput} title="0 = sem prazo" /> dias úteis
                     {pz.origem === "texto" && <span style={{ color: "#777" }}> (lido no texto)</span>}
@@ -233,6 +252,7 @@ export default function Publicacoes() {
                     ? <span>Publicada {dataPrazo(pz.publicacao)} · início {dataPrazo(pz.inicio)} · <strong style={{ color: sit.cor }}>vence {dataPrazo(pz.vencimento)}</strong></span>
                     : <span style={{ color: "#777" }}>sem prazo</span>}
                 </div>
+                )}
                 {resumo && (
                   <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, background: "rgba(154,110,30,0.08)", fontFamily: "sans-serif", fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
                     {resumo.carregando ? "⚙️  Resumindo..." : resumo.erro ? <span style={{ color: "#e05050" }}>{resumo.erro}</span> : <><strong style={{ color: GOLD }}>Resumo (IA — confira no texto):</strong>{"\n"}{resumo.texto}</>}

@@ -51,6 +51,12 @@ prazo e "em dobro". Feriados locais e suspensões do tribunal são cadastrados n
 aba. A lista pode ser ordenada por vencimento e destaca os prazos vencidos ou que vencem
 em até 3 dias úteis. É uma estimativa: confira antes. Código: `src/prazos.js`.
 
+A consulta pede 50 itens por página (acima disso o DJEN pode devolver a lista vazia) e
+traz até 1.000 publicações por busca; se o DJEN tiver mais, a aba avisa e mostra "X de Y".
+Publicações repetidas são removidas, as canceladas pelo tribunal aparecem como
+CANCELADA e sem prazo, e o DJEN só aceita consultas a partir do Brasil (por isso a
+região `gru1` em `vercel.json`). Código: `api/publicacoes.js`.
+
 ## Conversor de arquivos
 
 A aba **🔄 Converter** faz as conversões do dia a dia:
