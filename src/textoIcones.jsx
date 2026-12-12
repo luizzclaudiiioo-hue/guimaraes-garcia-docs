@@ -47,7 +47,6 @@ const DESENHOS = {
   justificar: linhas([4, 8, 12, 16], 3, 17),
   entrelinhas: (<>{linhas([5, 10, 15], 9, 18)}<path d="M4 3v14M2 5l2-2 2 2M2 15l2 2 2-2" fill="none" stroke={C} /></>),
   bordas: (<><rect x="3" y="3" width="14" height="14" fill="none" stroke={T} strokeDasharray="1.5 1.5" /><path d="M3 17h14" stroke={C} strokeWidth="2" /></>),
-  sombreamento: (<><path d="M4 13l6-9 5 5-6 6z" fill="#fff" stroke={T} /><path d="M3 17h14" stroke={C} strokeWidth="2.5" /></>),
   marcas: (<text x="4" y="16" fontSize="15" fontFamily="Georgia" fill={T}>¶</text>),
   estilos: (<><rect x="2.5" y="4" width="15" height="12" rx="1.5" fill="#fff" stroke={T} /><text x="4.5" y="13" fontSize="7" fontFamily="Georgia" fill={C}>Aa</text><path d="M12.5 8h3M12.5 10.5h3M12.5 13h3" stroke={T} /></>),
   tabela: (<><rect x="2.5" y="3.5" width="15" height="13" fill="#fff" stroke={T} /><rect x="2.5" y="3.5" width="15" height="3.5" fill={C} opacity=".8" /><path d="M2.5 10.5h15M2.5 13.5h15M7.5 7v9.5M12.5 7v9.5" stroke={T} /></>),
