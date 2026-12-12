@@ -449,8 +449,8 @@ export default function Conversor() {
           <label style={sOpcao}><input type="checkbox" checked={copiar} onChange={(e) => setCopiar(e.target.checked)} /> Permitir copiar o texto</label>
         </>}
         {modo === "pdf-word" && (
-          <label style={sOpcao}>Resultado:
-            <select value={modoWord} onChange={(e) => setModoWord(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6 }}>
+          <label style={{ ...sOpcao, flexWrap: "wrap", maxWidth: "100%" }}>Resultado:
+            <select value={modoWord} onChange={(e) => setModoWord(e.target.value)} style={{ padding: "3px 6px", borderRadius: 6, minWidth: 0, maxWidth: "100%" }}>
               <option value="original">Igual ao original (páginas como imagem)</option>
               <option value="texto">Texto editável</option>
             </select>

@@ -25,7 +25,7 @@ function situacao(falta) {
   return { cor: "#2f5a2f", fundo: "rgba(74,122,74,0.12)", texto: `faltam ${falta} dias úteis` };
 }
 
-const sLink = { background: "none", border: "none", padding: 0, color: GOLD, cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", textDecoration: "underline" };
+const sLink = { background: "none", border: "none", padding: "6px 0", color: GOLD, cursor: "pointer", fontSize: 13, fontFamily: "sans-serif", textDecoration: "underline" };
 
 // localStorage pode falhar (aba anônima, bloqueio do navegador): o app segue sem ele.
 function ler(chave, padrao) {
@@ -149,6 +149,8 @@ export default function Publicacoes() {
 
   return (
     <>
+      {/* Caixinhas de marcar maiores, mais fáceis de tocar no celular. */}
+      <style>{`.pub-lista input[type="checkbox"] { width: 18px; height: 18px; vertical-align: middle; margin: 0 6px 0 0; }`}</style>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 12 }}>
         <div>
           <label style={sLabel}>Nº OAB</label>
@@ -173,7 +175,7 @@ export default function Publicacoes() {
       {erro && <p style={{ color: "#e05050", fontSize: 13, marginTop: 12, fontFamily: "sans-serif" }}>{erro}</p>}
 
       {lista && (
-        <>
+        <div className="pub-lista">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "24px 0 12px", fontFamily: "sans-serif", fontSize: 13, color: "#555555" }}>
             <span>{incompleto ? `${lista.length} de ${totalDjen}` : lista.length} publicação(ões) · <strong style={{ color: GOLD }}>{naoLidas} não lida(s)</strong>{urgentes > 0 && <> · <strong style={{ color: "#8a3a1a" }}>⏰ {urgentes} vencendo em até 3 dias úteis</strong></>}</span>
             <span style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
@@ -267,7 +269,7 @@ export default function Publicacoes() {
               </div>
             );
           })}
-        </>
+        </div>
       )}
     </>
   );

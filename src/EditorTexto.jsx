@@ -15,6 +15,20 @@ const GOLD = "#9a6e1e";
 const CHAVE = "editorTexto.docs";
 
 // localStorage pode falhar (aba anônima, bloqueio do navegador): o editor segue sem ele.
+// true quando a tela é estreita demais para a folha (celular em pé).
+function useTelaEstreita() {
+  const consulta = "(max-width: 600px)";
+  const [estreita, setEstreita] = useState(() => typeof window !== "undefined" && window.matchMedia?.(consulta).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(consulta);
+    if (!mq) return;
+    const mudar = () => setEstreita(mq.matches);
+    mq.addEventListener?.("change", mudar);
+    return () => mq.removeEventListener?.("change", mudar);
+  }, []);
+  return estreita;
+}
+
 function ler(chave, padrao) {
   try { const v = localStorage.getItem(chave); return v === null ? padrao : JSON.parse(v); } catch { return padrao; }
 }
@@ -236,6 +250,11 @@ export default function EditorTexto() {
   const [imgSel, setImgSel] = useState(null); // imagem selecionada (elemento)
   const [painelEstilos, setPainelEstilos] = useState(false);
   const [abaFaixa, setAbaFaixa] = useState("inicio");
+  const [faixaRecolhida, setFaixaRecolhida] = useState(false);
+  // Celular: a folha não cabe na tela. As margens viram estreitas só na tela (o arquivo e o PDF
+  // continuam com as margens do documento), a régua e as quebras de página somem e a faixa de
+  // opções deixa de ficar presa no alto.
+  const celular = useTelaEstreita();
   const [pincel, setPincel] = useState(null); // formatação copiada pelo pincel
   const [zoom, setZoom] = useState(100);
   const zoomRef = useRef(1);
@@ -277,6 +296,7 @@ export default function EditorTexto() {
   const ordemNotas = [...new Set([...atual.html.matchAll(/data-nota="([^"]+)"/g)].map((x) => x[1]))];
   const [largCm, altCm] = dimensoes(pagina);
   const m = pagina.margens;
+  const margemTela = celular ? { esq: "14px", dir: "14px", sup: "0.8cm", inf: "0.8cm" } : { esq: `${m.esq}cm`, dir: `${m.dir}cm`, sup: `${m.sup}cm`, inf: `${m.inf}cm` };
   const alturaUtil = (altCm - m.sup - m.inf) * CM;
   // Seções na outra orientação (ex.: páginas em paisagem num documento em retrato).
   const orientBase = pagina.orient === "paisagem" ? "paisagem" : "retrato";
@@ -1748,17 +1768,18 @@ export default function EditorTexto() {
       </div>
 
       {/* Abas da faixa de opções */}
-      <div style={{ display: "flex", gap: 2, background: COR_ABAS, padding: "0 6px", overflowX: "auto", fontFamily: FONTE_UI }}>
+      <div style={{ display: "flex", gap: 2, background: COR_ABAS, padding: "0 6px", overflowX: "auto", flexWrap: celular ? "wrap" : "nowrap", fontFamily: FONTE_UI }}>
         {ABAS.map(([id, rot]) => (
-          <button key={id} onMouseDown={(e) => e.preventDefault()} onClick={() => setAbaFaixa(id)}
-            style={{ border: 0, padding: "7px 14px", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", fontFamily: FONTE_UI,
+          <button key={id} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (id === abaFaixa) setFaixaRecolhida((r) => !r); else { setAbaFaixa(id); setFaixaRecolhida(false); } }}
+            title={id === abaFaixa ? (faixaRecolhida ? "Mostrar as opções" : "Esconder as opções (toque de novo para mostrar)") : undefined}
+            style={{ border: 0, padding: celular ? "9px 10px" : "7px 14px", fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", fontFamily: FONTE_UI,
               background: id === "arquivo" ? GOLD : abaFaixa === id ? COR_FAIXA : "transparent", color: id === "arquivo" ? "#fff" : abaFaixa === id ? GOLD : "#3a3a3a",
               fontWeight: abaFaixa === id ? 600 : 400, borderRadius: "4px 4px 0 0", borderBottom: abaFaixa === id && id !== "arquivo" ? `2px solid ${GOLD}` : "2px solid transparent" }}>{rot}</button>
         ))}
       </div>
 
       {/* Faixa de opções */}
-      <div style={{ display: "flex", alignItems: "stretch", flexWrap: "wrap", background: COR_FAIXA, borderBottom: "1px solid #d8d2c4", padding: "4px 4px 0", position: "sticky", top: 0, zIndex: 5, fontFamily: FONTE_UI, minHeight: 92 }}
+      <div style={{ display: "flex", alignItems: "stretch", flexWrap: "wrap", background: COR_FAIXA, borderBottom: "1px solid #d8d2c4", padding: "4px 4px 0", position: celular ? "static" : "sticky", top: 0, zIndex: 5, fontFamily: FONTE_UI, minHeight: faixaRecolhida ? 0 : 92, ...(faixaRecolhida ? { display: "none" } : {}) }}
         onMouseDown={(e) => { if (e.target.closest("select")) return; if (e.target.closest("button") || e.target.closest("[data-sem-foco]")) e.preventDefault(); }}>
         {abaFaixa === "arquivo" && <>
           <Grupo titulo="Documento">
@@ -2031,7 +2052,7 @@ export default function EditorTexto() {
             </div>
           </Grupo>
         </>}
-        {mostrarRegua && <Regua editor={editor} pagina={pagRef} area={areaRef} largCm={largCm} m={m} zoom={zoom / 100} versao={atual.html} blocos={blocosSelecionados} salvar={salvarHtml} ajustarTabs={ajustarTabs}
+        {mostrarRegua && !celular && <Regua editor={editor} pagina={pagRef} area={areaRef} largCm={largCm} m={m} zoom={zoom / 100} versao={atual.html} blocos={blocosSelecionados} salvar={salvarHtml} ajustarTabs={ajustarTabs}
           ultimaSelecao={ultimaSelecao} voltarAoTexto={voltarAoTexto} mudarMargens={(mg) => mudarDoc({ pagina: { ...pagina, margens: { ...pagina.margens, ...mg } } })} />}
       </div>
       {msg && <p style={{ fontSize: 13, color: GOLD, margin: 0, padding: "6px 10px", background: "#fffaf0", borderBottom: "1px solid #eee", fontFamily: FONTE_UI }}>{msg}</p>}
@@ -2095,9 +2116,9 @@ export default function EditorTexto() {
 
       <div ref={areaRef} style={{ background: fundoEscuro ? COR_FUNDO_ESCURO : "#e9e6df", padding: "24px 12px", overflowX: "auto" }}>
       <div style={{ zoom: zoom / 100, display: "flex", justifyContent: "safe center", alignItems: "flex-start", gap: 14 }}>
-        <div ref={pagRef} style={{ position: "relative", background: "#fff", width: `${largCm}cm`, maxWidth: "100%", flex: "none", marginRight: temSecaoLarga ? `${deltaSec}cm` : 0, minHeight: `${altCm}cm`, boxShadow: "0 2px 12px rgba(0,0,0,0.15)", boxSizing: "border-box", padding: `0 ${m.dir}cm 0 ${m.esq}cm`, display: "flex", flexDirection: "column" }}>
+        <div ref={pagRef} style={{ position: "relative", background: "#fff", width: `${largCm}cm`, maxWidth: "100%", flex: "none", marginRight: temSecaoLarga ? `${deltaSec}cm` : 0, minHeight: `${altCm}cm`, boxShadow: "0 2px 12px rgba(0,0,0,0.15)", boxSizing: "border-box", padding: `0 ${margemTela.dir} 0 ${margemTela.esq}`, display: "flex", flexDirection: "column" }}>
           <div onDoubleClick={() => ativarArea("cab")} onMouseDown={(e) => { if (areaAtiva !== "cab") { e.preventDefault(); irParaTexto(false); } }} title={areaAtiva === "cab" ? "" : "Clique duas vezes para editar o cabeçalho"}
-            style={{ minHeight: `${m.sup}cm`, display: "flex", alignItems: "flex-end", paddingBottom: "0.3cm", boxSizing: "border-box" }}>
+            style={{ minHeight: margemTela.sup, display: "flex", alignItems: "flex-end", paddingBottom: "0.3cm", boxSizing: "border-box" }}>
             <div ref={cab} className={"ed-area ed-cabrod" + (areaAtiva === "cab" ? " ativa" : "")} contentEditable={areaAtiva === "cab"} suppressContentEditableWarning data-vazio="Cabeçalho (Esc volta ao texto)" lang="pt-BR" spellCheck
               onMouseDown={(e) => { if (areaAtiva !== "cab") { e.preventDefault(); irParaTexto(false); } }} onBlur={() => setAreaAtiva(null)}
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); irParaTexto(false); } }}
@@ -2122,14 +2143,14 @@ export default function EditorTexto() {
               </div>
             )}
             {imgSel?.isConnected && <MolduraImagem zoom={zoom / 100} img={imgSel} base={editor.current} redimensionar={redimensionarImagem} posicionar={posicionarImagem} original={tamanhoOriginal} excluir={excluirImagem} />}
-            {mostrarQuebras && quebras.map((y, i) => (
+            {mostrarQuebras && !celular && quebras.map((y, i) => (
               <div key={i} style={{ position: "absolute", left: `-${m.esq}cm`, right: `-${m.dir}cm`, top: y, borderTop: "1px dashed #c9bfa8", pointerEvents: "none" }}>
                 <span style={{ position: "absolute", right: 4, top: -9, fontSize: 10, color: "#a8987a", background: "#fff", padding: "0 4px", fontFamily: "sans-serif" }}>Página {i + 2}</span>
               </div>
             ))}
           </div>
           <div onDoubleClick={() => ativarArea("rod")} onMouseDown={(e) => { if (areaAtiva !== "rod" && !e.target.closest(".ed-texto,.ed-notas")) { e.preventDefault(); irParaTexto(true); } }} title={areaAtiva === "rod" ? "" : "Clique duas vezes para editar o rodapé"}
-            style={{ minHeight: `${m.inf}cm`, paddingTop: "0.3cm", boxSizing: "border-box" }}>
+            style={{ minHeight: margemTela.inf, paddingTop: "0.3cm", boxSizing: "border-box" }}>
             <div ref={rod} className={"ed-area ed-cabrod" + (areaAtiva === "rod" ? " ativa" : "")} contentEditable={areaAtiva === "rod"} suppressContentEditableWarning data-vazio="Rodapé (Esc volta ao texto)" lang="pt-BR" spellCheck
               onMouseDown={(e) => { if (areaAtiva !== "rod") { e.preventDefault(); irParaTexto(true); } }} onBlur={() => setAreaAtiva(null)}
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); irParaTexto(true); } }}
