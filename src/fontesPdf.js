@@ -31,10 +31,21 @@ const ARQ_SUBSTITUTAS = {
     "cousine-400-normal": new URL("../node_modules/@fontsource/cousine/files/cousine-latin-400-normal.woff2", import.meta.url).href,
     "cousine-400-italic": new URL("../node_modules/@fontsource/cousine/files/cousine-latin-400-italic.woff2", import.meta.url).href,
     "cousine-700-normal": new URL("../node_modules/@fontsource/cousine/files/cousine-latin-700-normal.woff2", import.meta.url).href,
+    "caladea-400-normal": new URL("../node_modules/@fontsource/caladea/files/caladea-latin-400-normal.woff2", import.meta.url).href,
+    "caladea-400-italic": new URL("../node_modules/@fontsource/caladea/files/caladea-latin-400-italic.woff2", import.meta.url).href,
+    "caladea-700-normal": new URL("../node_modules/@fontsource/caladea/files/caladea-latin-700-normal.woff2", import.meta.url).href,
+    "caladea-700-italic": new URL("../node_modules/@fontsource/caladea/files/caladea-latin-700-italic.woff2", import.meta.url).href,
+    "gelasio-400-normal": new URL("../node_modules/@fontsource/gelasio/files/gelasio-latin-400-normal.woff2", import.meta.url).href,
+    "gelasio-400-italic": new URL("../node_modules/@fontsource/gelasio/files/gelasio-latin-400-italic.woff2", import.meta.url).href,
+    "gelasio-700-normal": new URL("../node_modules/@fontsource/gelasio/files/gelasio-latin-700-normal.woff2", import.meta.url).href,
+    "gelasio-700-italic": new URL("../node_modules/@fontsource/gelasio/files/gelasio-latin-700-italic.woff2", import.meta.url).href,
     "cousine-700-italic": new URL("../node_modules/@fontsource/cousine/files/cousine-latin-700-italic.woff2", import.meta.url).href,
 };
 const SUBSTITUTAS = [
-  [["Times New Roman", "Times", "Georgia", "Cambria", "Book Antiqua", "Garamond"], "tinos"],
+  // Mesmas medidas da original (Caladea = Cambria, Gelasio = Georgia): as linhas quebram igual.
+  [["Cambria"], "caladea"],
+  [["Georgia"], "gelasio"],
+  [["Times New Roman", "Times", "Book Antiqua", "Garamond"], "tinos"],
   [["Arial", "Helvetica", "Verdana", "Tahoma", "Segoe UI", "Aptos", "Aptos Display"], "arimo"],
   [["Calibri"], "carlito"],
   [["Courier New", "Courier"], "cousine"],
