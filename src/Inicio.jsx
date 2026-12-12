@@ -28,7 +28,7 @@ export const ATALHOS_DOCS = [
   { id: "declaracao", icone: "📝", nome: "Justiça gratuita" },
   { id: "habilitacao", icone: "🧾", nome: "Habilitação" },
   { id: "outros", icone: "📄", nome: "Outros" },
-  { id: "kit", icone: "🗂️", nome: "Vários de uma vez" },
+  { id: "kit", icone: "🗂️", nome: "Pacote de documentos" },
 ];
 const ATALHOS_FERRAMENTAS = [
   { id: "texto", icone: "📝", nome: "Texto" },

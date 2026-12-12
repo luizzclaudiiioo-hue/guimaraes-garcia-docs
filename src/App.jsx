@@ -501,7 +501,7 @@ export default function App() {
                 </div>
               )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-                {[...DOCUMENTOS, { id: "kit", icon: "🗂️", title: "Vários documentos de uma vez", desc: "Marque os documentos (ex.: procuração, contrato e justiça gratuita) e preencha os dados do cliente uma vez só." }].map((op) => (
+                {[...DOCUMENTOS, { id: "kit", icon: "🗂️", title: "Pacote de documentos", desc: "Marque os documentos (ex.: procuração, contrato e justiça gratuita) e preencha os dados do cliente uma vez só." }].map((op) => (
                   <button key={op.id} onClick={() => (op.id === "kit" ? setEtapa("kit") : escolherTipo(op.id))}
                     style={{ background: "rgba(255,255,255,0.7)", border: "1px solid rgba(90,122,90,0.25)", borderRadius: 14, padding: "24px 16px", cursor: "pointer", textAlign: "center", color: "#2a2a2a", fontFamily: "Georgia, serif" }}
                     onMouseEnter={e => e.currentTarget.style.borderColor = GOLD}

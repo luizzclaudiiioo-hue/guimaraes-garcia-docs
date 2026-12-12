@@ -1,4 +1,4 @@
-// Resultado de "Vários documentos de uma vez": vários documentos gerados com os mesmos dados.
+// Resultado do "Pacote de documentos": vários documentos gerados com os mesmos dados.
 import { useRef, useState } from "react";
 import PreviaDocumento, { docxParaPdf } from "./PreviaDocumento.jsx";
 import { baixar } from "./arquivoLocal.js";
