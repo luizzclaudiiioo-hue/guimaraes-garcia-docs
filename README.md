@@ -228,3 +228,11 @@ para o servidor). Código: `src/arquivoLocal.js`.
 
 A conversão de/para `.docx` fica em `src/docxConversao.js`; tabelas, estilos e
 revisão em `src/textoTabelas.js`, `src/textoEstilos.js` e `src/textoRevisao.js`.
+
+### Modelos de peças e banco de trechos
+
+- **Arquivo › Novo de Modelo** cria um documento a partir de um modelo e pergunta uma vez cada campo «…» (cliente, CPF, processo, vara…), preenchendo todas as ocorrências no texto, no cabeçalho e no rodapé. Campo deixado em branco continua «assim» e a barra de status mostra quantos faltam.
+- **Arquivo › Salvar como Modelo** guarda o documento aberto (texto, cabeçalho, rodapé, página e estilos) como modelo.
+- **Inserir › Campo** põe um campo «…» no texto; **Inserir › Preencher Campos** preenche os campos do documento aberto.
+- **Inserir › Trechos** abre o banco de jurisprudência, artigos de lei e teses, com busca e categorias. O trecho entra no cursor como citação recuada (estilo Citação) com a fonte no fim, ou como parágrafo normal. **Inserir › Salvar Trecho** guarda o trecho selecionado.
+- Modelos e trechos ficam só no navegador (localStorage), nunca no servidor. Exportar e Importar (.json) levam tudo para outro computador. Vêm de exemplo três modelos (procuração, juntada, substabelecimento) e alguns artigos de lei; jurisprudência cada escritório cadastra a sua.

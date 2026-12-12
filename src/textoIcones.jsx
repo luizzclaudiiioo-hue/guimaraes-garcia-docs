@@ -7,6 +7,12 @@ const linhas = (ys, x1 = 3, x2 = 17, cor = T) => ys.map((y, i) => <path key={i} 
 const folha = (extra) => (<><path d="M5 2.5h7l3.5 3.5v11.5h-10.5z" fill="#fff" stroke={T} /><path d="M12 2.5V6h3.5" stroke={T} />{extra}</>);
 
 const DESENHOS = {
+  modelo: (<><path d="M4 2.5h7l3.5 3.5v11.5H4z" fill="#fff" stroke={T} /><path d="M11 2.5V6h3.5" stroke={T} /><rect x="6" y="8" width="6.5" height="2.2" rx=".5" fill="#f6e7c4" stroke={C} strokeWidth=".8" /><rect x="6" y="12" width="4.5" height="2.2" rx=".5" fill="#f6e7c4" stroke={C} strokeWidth=".8" /></>),
+  salvarModelo: (<><path d="M3.5 2.5h7l3 3v8h-10z" fill="#fff" stroke={T} /><rect x="5.5" y="7.5" width="5" height="2" rx=".4" fill="#f6e7c4" stroke={C} strokeWidth=".8" /><rect x="10" y="10.5" width="8" height="7" rx="1" fill="#fff" stroke={T} /><rect x="12" y="14" width="4" height="3.5" fill={C} /></>),
+  campo: (<><rect x="2" y="6" width="16" height="8" rx="1.5" fill="#f6e7c4" stroke={C} /><text x="10" y="12.6" fontSize="7" textAnchor="middle" fill={T} fontFamily="Georgia">«a»</text></>),
+  preencher: (<><rect x="2" y="3.5" width="10" height="4" rx="1" fill="#f6e7c4" stroke={C} /><rect x="2" y="10" width="10" height="4" rx="1" fill="#f6e7c4" stroke={C} /><path d="M12 17l1-3 4.5-4.5 2 2L15 16z" fill={T} stroke={T} strokeLinejoin="round" /></>),
+  trechos: (<><path d="M3 4.5c2.5-1 4.5-1 7 .5v12c-2.5-1.5-4.5-1.5-7-.5z" fill="#fff" stroke={T} strokeLinejoin="round" /><path d="M17 4.5c-2.5-1-4.5-1-7 .5v12c2.5-1.5 4.5-1.5 7-.5z" fill="#f6e7c4" stroke={T} strokeLinejoin="round" /><text x="13.5" y="12.5" fontSize="7" textAnchor="middle" fill={C} fontFamily="Georgia" fontWeight="700">“</text></>),
+  salvarTrecho: (<><path d="M3 4.5c2.5-1 4.5-1 7 .5v12c-2.5-1.5-4.5-1.5-7-.5z" fill="#fff" stroke={T} strokeLinejoin="round" /><path d="M14.5 5v11M9 10.5h11" stroke={C} strokeWidth="1.8" /></>),
   novo: folha(<path d="M10.5 9v6M7.5 12h6" stroke={C} strokeWidth="1.6" />),
   abrir: (<><path d="M2.5 5.5h5l1.5 1.5h7.5v9h-14z" fill="#f6e7c4" stroke={T} /><path d="M2.5 16l2.5-6.5h13l-2.5 6.5" fill="#fbf2dc" stroke={T} /></>),
   salvar: (<><rect x="3" y="3" width="14" height="14" rx="1.5" fill="#fff" stroke={T} /><rect x="6" y="3" width="8" height="5" fill="none" stroke={T} /><rect x="5.5" y="11" width="9" height="6" fill={C} opacity=".85" /></>),

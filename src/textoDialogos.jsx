@@ -7,7 +7,7 @@ const GOLD = "#9a6e1e";
 
 export const FONTES = ["Arial", "Arial Narrow", "Book Antiqua", "Calibri", "Cambria", "Century Gothic", "Courier New", "Garamond", "Georgia", "Palatino Linotype", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
 
-const s = {
+export const estilosDialogo = {
   fundo: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.3)", zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: 10 },
   caixa: { background: "#fff", border: "1px solid #b9b2a3", boxShadow: "0 10px 40px rgba(0,0,0,0.35)", width: "100%", maxHeight: "94vh", overflowY: "auto", fontFamily: FONTE_UI, fontSize: 13, color: "#222" },
   titulo: { background: "#f3efe6", padding: "8px 12px", fontWeight: 600, display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e2dccd", position: "sticky", top: 0, zIndex: 1 },
@@ -25,6 +25,7 @@ const s = {
   previa: { border: "1px solid #ccc", background: "#fafafa", padding: "8px 12px", overflow: "hidden" },
   check: { display: "flex", alignItems: "center", gap: 6, margin: "4px 0" },
 };
+const s = estilosDialogo;
 
 export function Dialogo({ titulo, largura = 460, fechar, abas, aba, setAba, children, ok, padrao, extra }) {
   return (

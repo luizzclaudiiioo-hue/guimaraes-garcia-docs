@@ -11,6 +11,7 @@ import * as R from "./textoRevisao.js";
 import { paginar, paginarColunas, suportaColunasNaTela } from "./textoPaginas.js";
 import { Icone } from "./textoIcones.jsx";
 import { FONTES, Numero, DialogoParagrafo, DialogoFonte, DialogoPagina, DialogoMarcaDagua, DialogoBordasPagina, DialogoColunas, DialogoNumerosLinha, DialogoOpcoes } from "./textoDialogos.jsx";
+import * as M from "./textoModelos.jsx";
 import { cssSubstitutasTela, fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
 import { TIPOS, arquivoLembrado, baixar, escolherArquivo, gravarNoArquivo, lembrarArquivo, recursosNaoSuportados, salvarComo, suportaArquivoLocal } from "./arquivoLocal.js";
 
@@ -365,6 +366,8 @@ export default function EditorTexto() {
   const [pincel, setPincel] = useState(null); // formatação copiada pelo pincel
   const [opcoes, setOpcoes] = useState(opcoesSalvas);
   const [dialogo, setDialogo] = useState(null); // caixa de diálogo aberta: { tipo, inicial }
+  const [modelos, setModelosEstado] = useState(M.lerModelos); // modelos de peças (só neste navegador)
+  const [trechos, setTrechosEstado] = useState(M.lerTrechos); // banco de trechos (só neste navegador)
   const selDialogo = useRef(null); // seleção do texto quando a caixa foi aberta
   const corPaginaRef = useRef(null);
   const [zoom, setZoom] = useState(() => opcoesSalvas().zoom || 100);
@@ -1120,6 +1123,125 @@ export default function EditorTexto() {
     const lista = resto.length ? resto : [novoDoc()];
     setDocs(lista);
     setAtualId(lista[0].id);
+  }
+
+  // ----- modelos de peças com campos «…» e banco de trechos -----
+
+  function setModelos(l) { setModelosEstado(l); if (!M.gravarModelos(l)) setMsg("Não deu para guardar os modelos: o espaço do navegador acabou."); }
+  function setTrechos(l) { setTrechosEstado(l); if (!M.gravarTrechos(l)) setMsg("Não deu para guardar os trechos: o espaço do navegador acabou."); }
+
+  // O documento como está agora (o texto do editor pode estar mais novo que o salvo).
+  const docAgora = () => ({ ...atual, html: htmlLimpo(), cabecalho: cab.current?.innerHTML ?? atual.cabecalho, rodape: rod.current?.innerHTML ?? atual.rodape });
+  const camposAgora = () => { const d = docAgora(); return M.camposDe(d.cabecalho1, d.cabecalho, d.html, d.rodape, d.rodape1, ...Object.values(d.notas || {})); };
+
+  function criarDeModelo(modelo, valores, nome) {
+    setDialogo(null);
+    const d = modelo.doc || {};
+    const extra = {};
+    for (const k of M.PARTES_MODELO) if (d[k] !== undefined) extra[k] = d[k];
+    for (const k of ["html", "cabecalho", "rodape", "cabecalho1", "rodape1"]) if (typeof extra[k] === "string") extra[k] = M.preencherHtml(extra[k], valores);
+    if (extra.notas) extra.notas = Object.fromEntries(Object.entries(extra.notas).map(([k, v]) => [k, M.preencherHtml(v, valores)]));
+    if (!extra.html) extra.html = "<p><br></p>";
+    criar(nome, extra);
+    const faltam = M.camposDe(extra.cabecalho, extra.html, extra.rodape).length;
+    setMsg(faltam ? `Documento criado a partir do modelo. Faltam ${faltam} campo(s) «…»: use Inserir › Preencher Campos.` : "Documento criado a partir do modelo.");
+  }
+
+  function salvarComoModelo({ nome, categoria }, existente) {
+    setDialogo(null);
+    const d = docAgora();
+    const doc = {};
+    for (const k of M.PARTES_MODELO) if (d[k] !== undefined) doc[k] = d[k];
+    const modelo = { id: existente?.id || Date.now().toString(36), nome, categoria, doc, atualizado: Date.now() };
+    setModelos([modelo, ...modelos.filter((m) => m.id !== modelo.id)]);
+    setMsg(`Modelo "${nome}" ${existente ? "atualizado" : "salvo"}. Para usar: Arquivo › Novo de Modelo.`);
+  }
+
+  function abrirCampo() { guardarSelecao(); setDialogo({ tipo: "campo", usados: camposAgora() }); }
+  function inserirCampo(nome) {
+    setDialogo(null);
+    voltarSelecao();
+    cmd("insertText", `«${nome}»`);
+  }
+
+  function preencherCampos(valores) {
+    setDialogo(null);
+    let n = M.preencherNoDom(editor.current, valores);
+    for (const area of [cab.current, rod.current]) if (area) n += M.preencherNoDom(area, valores);
+    const patch = { html: htmlLimpo(), cabecalho: cab.current?.innerHTML ?? "", rodape: rod.current?.innerHTML ?? "" };
+    for (const k of ["cabecalho1", "rodape1"]) if (atual[k]) patch[k] = M.preencherHtml(atual[k], valores);
+    if (atual.notas) patch.notas = Object.fromEntries(Object.entries(atual.notas).map(([k, v]) => [k, M.preencherHtml(v, valores)]));
+    mudarDoc(patch);
+    salvarHtml();
+    setMsg(n ? `${n} campo(s) preenchido(s).` : "Nenhum campo foi alterado.");
+  }
+
+  // Põe parágrafos inteiros (citação, tese) no ponto do cursor. O insertHTML do Chrome junta o
+  // primeiro parágrafo ao de onde está o cursor; aqui o parágrafo é dividido e os blocos entram
+  // entre as duas metades (ou antes/depois dele, ou no lugar dele se estiver vazio).
+  function inserirBlocos(html) {
+    const ed = editor.current;
+    const sl = document.getSelection();
+    const r = sl.rangeCount && ed.contains(sl.anchorNode) ? sl.getRangeAt(0) : null;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = html;
+    const nos = [...tmp.childNodes];
+    if (!nos.length) return;
+    const vazio = (rg) => !rg.toString().trim() && !rg.cloneContents().querySelector?.("img,table,sup.nota");
+    let bloco = null;
+    if (r) {
+      r.deleteContents();
+      bloco = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
+      while (bloco && bloco.parentNode !== ed) bloco = bloco.parentNode;
+    }
+    if (!bloco) ed.append(...nos);
+    else if (!/^(P|H[1-6]|BLOCKQUOTE|DIV)$/.test(bloco.tagName)) bloco.after(...nos);
+    else {
+      const antes = document.createRange(); antes.selectNodeContents(bloco); antes.setEnd(r.startContainer, r.startOffset);
+      const depois = document.createRange(); depois.selectNodeContents(bloco); depois.setStart(r.startContainer, r.startOffset);
+      if (vazio(antes) && vazio(depois)) bloco.replaceWith(...nos);
+      else if (vazio(depois)) bloco.after(...nos);
+      else if (vazio(antes)) bloco.before(...nos);
+      else { const resto = bloco.cloneNode(false); resto.removeAttribute("id"); resto.append(depois.extractContents()); bloco.after(resto); bloco.after(...nos); }
+    }
+    const ultimo = nos[nos.length - 1];
+    let alvo = ultimo.nextElementSibling;
+    if (!alvo) { alvo = document.createElement("p"); alvo.innerHTML = "<br>"; ultimo.after(alvo); }
+    const c = document.createRange(); c.selectNodeContents(alvo); c.collapse(true);
+    ed.focus({ preventScroll: true }); sl.removeAllRanges(); sl.addRange(c);
+    salvarHtml();
+  }
+
+  function abrirTrechos() { guardarSelecao(); setDialogo({ tipo: "trechos" }); }
+  function inserirTrecho(t) {
+    setDialogo(null);
+    voltarSelecao();
+    inserirBlocos(M.htmlDoTrecho(t));
+    setMsg(`Trecho "${t.titulo}" inserido.`);
+  }
+  function abrirSalvarTrecho() {
+    guardarSelecao();
+    const r = selDialogo.current;
+    let html = "";
+    if (r && !r.collapsed) {
+      const div = document.createElement("div");
+      div.appendChild(r.cloneContents());
+      div.querySelectorAll("del.rev").forEach((x) => x.remove());
+      div.querySelectorAll("ins.rev").forEach((x) => x.replaceWith(...x.childNodes));
+      div.querySelectorAll("[data-sel]").forEach((x) => x.removeAttribute("data-sel"));
+      html = sanitizar(div.innerHTML);
+      if (!/<(p|div|h[1-6]|li|blockquote)[\s>]/i.test(html)) html = `<p>${html}</p>`;
+      html = html.replace(/<blockquote[^>]*>|<\/blockquote>/gi, "");
+    }
+    if (!html.replace(/<[^>]+>/g, "").trim()) return setMsg("Selecione no documento o trecho que deseja guardar (uma ementa, um artigo de lei, um parágrafo de tese) e clique em Salvar Trecho.");
+    setDialogo({ tipo: "salvarTrecho", inicial: { html } });
+  }
+  function salvarTrecho(t) {
+    const novo = { ...t, id: t.id || Date.now().toString(36), atualizado: Date.now() };
+    setTrechos([novo, ...trechos.filter((x) => x.id !== novo.id)]);
+    if (t.id) setDialogo({ tipo: "trechos" });
+    else { setDialogo(null); voltarSelecao(); }
+    setMsg(`Trecho "${novo.titulo}" ${t.id ? "atualizado" : "guardado no banco de trechos"}.`);
   }
 
   // ----- revisão: autor, controle de alterações, comentários -----
@@ -2071,6 +2193,7 @@ export default function EditorTexto() {
 
   const arquivoAtual = atual.arquivo && (arquivos.current.get(atual.id)?.name || atual.arquivo);
   const palavras = (atual.html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").match(/\S+/g) || []).length;
+  const camposPendentes = new Set([atual.cabecalho, atual.html, atual.rodape].join(" ").replace(/<[^>]+>/g, "").match(/«[^«»\n]{1,80}»/g) || []).size;
   const totalPag = quebras.length + 1;
   const numeroDaPagina = (n) => ({ direita: String(n), centro: String(n), xdey: `Página ${n} de ${totalPag}` })[atual.numPag];
   // Na folha contínua o rodapé de baixo representa todas as páginas; com as folhas separadas, é o da última.
@@ -2138,9 +2261,13 @@ export default function EditorTexto() {
         {abaFaixa === "arquivo" && <>
           <Grupo titulo="Documento">
             <Btn grande icone="@novo" rotulo="Novo" onClick={() => criar()} />
+            <Btn grande icone="@modelo" rotulo="Novo de Modelo" onClick={() => setDialogo({ tipo: "modelos" })} title="Criar um documento a partir de um modelo de peça, preenchendo os campos (cliente, processo, vara…) de uma vez" />
             <Btn grande icone="@abrir" rotulo="Abrir" onClick={abrir} title="Abrir .docx, .txt ou .html do computador" />
             <Btn grande icone="@salvar" rotulo="Salvar" onClick={() => salvarDocx(false)} title={arquivoAtual ? `Gravar em "${arquivoAtual}" (Ctrl+S)` : "Salvar em Word (.docx) (Ctrl+S)"} />
             <Btn grande icone="@salvarComo" rotulo="Salvar como" onClick={() => salvarDocx(true)} title="Salvar uma cópia em outro arquivo (Ctrl+Shift+S)" />
+          </Grupo>
+          <Grupo titulo="Modelos">
+            <Btn grande icone="@salvarModelo" rotulo="Salvar como Modelo" onClick={() => setDialogo({ tipo: "salvarModelo", doc: docAgora() })} title="Guardar este documento como modelo de peça (os campos «…» são perguntados ao usar)" />
           </Grupo>
           <Grupo titulo="Imprimir">
             <Btn grande icone="@pdf" rotulo={gerandoPdf ? "Gerando…" : "Exportar PDF"} onClick={exportarPdf} title="Gera e baixa o PDF com as páginas como no Word (cabeçalho, rodapé, notas e números de página)" />
@@ -2268,6 +2395,14 @@ export default function EditorTexto() {
                 </div>
               )}
             </span>
+          </Grupo>
+          <Grupo titulo="Modelos e Trechos">
+            <Btn grande icone="@trechos" rotulo="Trechos" onClick={abrirTrechos} title="Banco de trechos: jurisprudência, artigos de lei e teses prontos para inserir" />
+            <div style={sColuna}>
+              <Btn icone="@salvarTrecho" rotulo="Salvar Trecho" onClick={abrirSalvarTrecho} title="Guardar o trecho selecionado no banco de trechos" />
+              <Btn icone="@campo" rotulo="Campo" onClick={abrirCampo} title="Inserir um campo «…» (ex.: «nome do cliente») para preencher depois" />
+              <Btn icone="@preencher" rotulo="Preencher Campos" onClick={() => setDialogo({ tipo: "preencher", campos: camposAgora() })} title="Preencher de uma vez os campos «…» deste documento" />
+            </div>
           </Grupo>
           <Grupo titulo="Ilustrações">
             <Btn grande icone="@imagem" rotulo="Imagem" onClick={() => arquivoImg.current.click()} title="Inserir imagem do computador" />
@@ -2603,6 +2738,7 @@ export default function EditorTexto() {
           ? <span>▥ {pagina.colunas.n} colunas</span>
           : <span title={separarPaginas ? "Este navegador ainda não monta colunas por página na tela; no Chrome e no Edge atualizados elas aparecem" : "No modo Rascunho o texto fica numa coluna só, como no Word"}>▥ {pagina.colunas.n} colunas ({separarPaginas ? "na tela só no Chrome/Edge; saem no PDF e no Word" : "veja em Layout de Impressão"})</span>)}
         {atual.hifenizar && <span>Hifenização automática</span>}
+        {camposPendentes > 0 && <button onClick={() => setDialogo({ tipo: "preencher", campos: camposAgora() })} style={{ background: "none", border: 0, color: "#ffd38a", cursor: "pointer", fontSize: 12, padding: 0 }} title="Preencher os campos «…» que faltam">«» {camposPendentes} campo{camposPendentes === 1 ? "" : "s"} a preencher</button>}
         {atual.controlar && <span style={{ color: "#ffd38a" }}>✎ Controlando alterações</span>}
         <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
           <button onClick={() => setZoom((z) => Math.max(50, z - 10))} style={sZoomBt} title="Diminuir zoom">－</button>
@@ -2618,6 +2754,12 @@ export default function EditorTexto() {
       {dialogo?.tipo === "bordas" && <DialogoBordasPagina inicial={atual.bordaPagina} aplicar={(v) => { setDialogo(null); mudarDoc({ bordaPagina: v }); }} fechar={() => setDialogo(null)} />}
       {dialogo?.tipo === "colunas" && <DialogoColunas inicial={pagina.colunas} aplicar={(v) => { setDialogo(null); mudarDoc({ pagina: { ...pagina, colunas: v } }); }} fechar={() => setDialogo(null)} />}
       {dialogo?.tipo === "numLinhas" && <DialogoNumerosLinha inicial={atual.numLinhas} aplicar={(v) => { setDialogo(null); mudarDoc({ numLinhas: v }); }} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "modelos" && <M.DialogoModelos modelos={modelos} setModelos={setModelos} criar={criarDeModelo} fechar={() => setDialogo(null)} sanitizar={sanitizar} avisar={setMsg} />}
+      {dialogo?.tipo === "salvarModelo" && <M.DialogoSalvarModelo doc={dialogo.doc} modelos={modelos} salvar={salvarComoModelo} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "campo" && <M.DialogoCampo usados={dialogo.usados} inserir={inserirCampo} fechar={() => { setDialogo(null); voltarSelecao(); }} />}
+      {dialogo?.tipo === "preencher" && <M.DialogoPreencher campos={dialogo.campos} aplicar={preencherCampos} fechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "trechos" && <M.DialogoTrechos trechos={trechos} setTrechos={setTrechos} inserir={inserirTrecho} fechar={() => { setDialogo(null); voltarSelecao(); }} sanitizar={sanitizar} avisar={setMsg} editar={(t) => setDialogo({ tipo: "salvarTrecho", inicial: t })} />}
+      {dialogo?.tipo === "salvarTrecho" && <M.DialogoSalvarTrecho inicial={dialogo.inicial} salvar={salvarTrecho} fechar={() => setDialogo(dialogo.inicial.id ? { tipo: "trechos" } : null)} />}
       {dialogo?.tipo === "opcoes" && <DialogoOpcoes inicial={{ ...opcoes, autor, fundoEscuro, regua: mostrarRegua, paginasSeparadas, grade: mostrarGrade }} aplicar={aplicarOpcoes} fechar={() => setDialogo(null)} />}
       {contagem && <ContagemPalavras editor={editor.current} paginas={totalPag} fechar={() => setContagem(false)} />}
       {menu && <MenuTabela menu={menu} sel={selCelulas.current?.ret} op={opTabela} fechar={() => setMenu(null)} />}
