@@ -147,6 +147,16 @@ const CSS_LAYOUT = `
   .lay-barra { display: none; }
   .ini-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; align-items: start; }
   @supports (-webkit-touch-callout: none) { .pz-in { font-size: 16px !important; } }
+  /* Com o editor de texto aberto, o menu fica só com os ícones para sobrar espaço para a folha. */
+  @media (min-width: 761px) {
+    .lay-compacto { grid-template-columns: 58px minmax(0, 1fr); }
+    .lay-compacto .lay-side { padding: 12px 6px; }
+    .lay-compacto .lay-side img, .lay-compacto .lay-nome, .lay-compacto .lay-titulo { display: none; }
+    .lay-compacto .lay-sec { font-size: 0; padding: 0; margin: 8px 6px; border-top: 1px solid rgba(154,110,30,0.25); }
+    .lay-compacto .lay-item { justify-content: center; padding: 8px 0; font-size: 18px; position: relative; }
+    .lay-compacto .lay-badge { position: absolute; top: 0; right: 0; font-size: 9px; padding: 0 4px; }
+    .lay-compacto .lay-main { padding: 12px 14px; }
+  }
   @media (max-width: 760px) {
     .lay { grid-template-columns: 1fr; }
     .lay-side { display: none; }
@@ -177,8 +187,8 @@ function Navegacao({ aba, irPara }) {
         <img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" />
         {MENU.map((m, i) => m.sec
           ? <div key={i} className="lay-sec">{m.sec}</div>
-          : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)}>
-              <span>{m.icone} {m.nome}</span>{badge[m.id] > 0 && <span className="lay-badge">{badge[m.id]}</span>}
+          : <button key={m.id} className={`lay-item${ativo(m.id) && m.id !== "kit" ? " on" : ""}`} onClick={() => ir(m.id)} title={m.nome}>
+              <span>{m.icone}<span className="lay-nome"> {m.nome}</span></span>{badge[m.id] > 0 && <span className="lay-badge">{badge[m.id]}</span>}
             </button>)}
       </aside>
       <nav className="lay-barra">
@@ -424,7 +434,7 @@ export default function App() {
   return (
     <DadosProvider>
     <style>{CSS_LAYOUT}</style>
-    <div className="lay">
+    <div className={"lay" + (aba === "texto" ? " lay-compacto" : "")}>
       <Navegacao aba={aba} irPara={irPara} />
       <main className="lay-main">
       <div className="lay-topo"><img src={logo} alt="Luiz Claudio Guimarães Rehem de Matos" /></div>

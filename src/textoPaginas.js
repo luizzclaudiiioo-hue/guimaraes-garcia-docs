@@ -109,7 +109,8 @@ export function paginar(ed, { H, Houtra, base, G, z = 1, separar = true, estilo 
   }
 
   const lista = unidades(ed);
-  let anterior = null; // última unidade de texto (para manter o título com o parágrafo seguinte)
+  let anterior = null;
+  const numeradas = []; // linhas de texto (para Layout › Números de linha) // última unidade de texto (para manter o título com o parágrafo seguinte)
   for (let i = 0; i < lista.length; i++) {
     const u = lista[i];
     if (u.tipo === "quebra" || u.tipo === "secao") {
@@ -126,27 +127,40 @@ export function paginar(ed, { H, Houtra, base, G, z = 1, separar = true, estilo 
       continue;
     }
     const ls = u.linhasProntas || (u.tipo === "texto" ? linhas(u.el, topoEd, z) : [rectDe(u.el, topoEd, z)]);
+    const naTela = []; // topo de cada linha já com os empurrões (para os números de linha)
+    // "Quebrar página antes" (Parágrafo › Quebras de linha e de página).
+    if (!u.pular && u.el.style?.breakBefore === "page" && ls[0].t + desloc > topo + 0.5) {
+      novaPagina(ls[0].t + desloc, u, ls[0].t);
+      paginas.push({ topo, H: Hp, orient });
+    }
     for (let k = u.pular || 0; k < ls.length; k++) {
       const b = ls[k].b + desloc;
+      naTela[k] = ls[k].t + desloc;
       if (b <= topo + Hp + 1 || ls[k].t + desloc <= topo + 0.5) continue;
       // Como o Word: não deixa uma linha sozinha no fim (órfã) nem no começo (viúva) da página.
       let kb = k;
       if (u.tipo === "texto") {
         if (kb === ls.length - 1 && ls.length >= 3) kb--;
         if (kb === 1) kb = 0;
+        if (u.el.style?.breakInside === "avoid") kb = 0; // "Manter linhas juntas"
         if (ls[kb].t + desloc <= topo + 0.5) kb = k;
       }
-      // Título no fim da página vai junto com o parágrafo seguinte.
+      // Título (ou parágrafo com "Manter com o próximo") no fim da página vai junto com o seguinte.
       const ant = anterior;
-      if (kb === 0 && ant && /^H[1-6]$/.test(ant.u.el.tagName) && ant.pagina === paginas.length && ant.ls[0].t + desloc > topo + 0.5) {
+      if (kb === 0 && ant && (/^H[1-6]$/.test(ant.u.el.tagName) || ant.u.el.style?.breakAfter === "avoid") && ant.pagina === paginas.length && ant.ls[0].t + desloc > topo + 0.5) {
+        const d0 = desloc;
         novaPagina(ant.ls[0].t + desloc, ant.u, ant.ls[0].t);
+        for (let i = ant.ini; i < ant.fim; i++) numeradas[i].y += desloc - d0;
       } else {
         novaPagina(ls[kb].t + desloc, u, ls[0].t);
       }
       paginas.push({ topo, H: Hp, orient });
+      for (let j = kb; j <= k; j++) naTela[j] = ls[j].t + desloc;
       k = kb;
     }
-    anterior = u.tipo === "texto" ? { u, ls, pagina: paginas.length } : null;
+    const ini = numeradas.length;
+    if (u.tipo === "texto" && !u.el.closest("[data-sumario]")) ls.forEach((l, k) => { if (naTela[k] !== undefined) numeradas.push({ y: naTela[k], h: l.b - l.t }); });
+    anterior = u.tipo === "texto" ? { u, ls, pagina: paginas.length, ini, fim: numeradas.length } : null;
   }
 
   let css = "";
@@ -169,7 +183,7 @@ export function paginar(ed, { H, Houtra, base, G, z = 1, separar = true, estilo 
     if (estilo) estilo.textContent = css;
   }
   const ultima = paginas[paginas.length - 1];
-  return { css, quebras, paginas, altura: ultima.topo + ultima.H };
+  return { css, quebras, paginas, altura: ultima.topo + ultima.H, linhas: numeradas };
 }
 
 function rectDe(el, topoEd, z) {
