@@ -24,7 +24,7 @@ async function comando(db, args) {
   return data.result;
 }
 
-// Aceita só o formato esperado: { prazoPadrao, feriados, prazos: { id: { dias, dobro, corridos } } }.
+// Aceita só o formato esperado: { prazoPadrao, feriados, prazos: { id: { dias, dobro, corridos, semSuspensao, peca } } }.
 export function limpar(entrada) {
   const e = entrada && typeof entrada === 'object' ? entrada : {};
   const num = (v) => (v == null || v === '' ? undefined : Math.min(120, Math.max(0, Math.floor(Number(v) || 0))));
@@ -35,6 +35,8 @@ export function limpar(entrada) {
     if (num(p.dias) !== undefined) item.dias = num(p.dias);
     if (p.dobro) item.dobro = true;
     if (p.corridos) item.corridos = true;
+    if (p.corridos && p.semSuspensao) item.semSuspensao = true;
+    if (typeof p.peca === 'string' && /^[a-z0-9-]{1,60}$/.test(p.peca)) item.peca = p.peca;
     if (Object.keys(item).length) prazos[id] = item;
   }
   return {

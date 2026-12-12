@@ -1,4 +1,5 @@
 import { calcularPrazo, dataBR, diaSemana, diasCorridosAte, diasUteisAte } from "./prazos.js";
+import { GRUPOS, PECAS, pecaPorId } from "./pecas.js";
 
 const GOLD = "#9a6e1e";
 
@@ -12,6 +13,15 @@ export function situacao(falta, corridos = false) {
 }
 
 export const faltaPara = (r, extras) => (r.corridos ? diasCorridosAte(r.vencimento) : diasUteisAte(r.vencimento, { extras }));
+// Lista de peças agrupada (CPC, Juizado Cível, CPP, Juizado Criminal), para os <select>.
+export function OpcoesPecas() {
+  return GRUPOS.map((g) => (
+    <optgroup key={g} label={g}>
+      {PECAS.filter((p) => p.grupo === g).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+    </optgroup>
+  ));
+}
+
 export const dataComDia = (d) => `${dataBR(d)} (${diaSemana(d)})`;
 
 const sLabel = { display: "block", fontSize: 11, color: "#555", marginBottom: 5, fontFamily: "sans-serif", letterSpacing: 1, textTransform: "uppercase" };
@@ -22,9 +32,19 @@ const sLinha = { display: "flex", justifyContent: "space-between", gap: 10, font
 // Calcula um prazo avulso, sem buscar no DJEN. "valor" vem de fora para que uma publicação
 // possa abrir a calculadora já preenchida.
 export default function CalculadoraPrazo({ valor, onChange, extras, aberta, onAlternar, onFeriados }) {
-  const { data, dias, dobro, corridos } = valor;
-  const mudar = (campo, v) => onChange({ ...valor, [campo]: v });
-  const r = dias > 0 ? calcularPrazo(data, dias, { extras, emDobro: dobro, corridos }) : null;
+  const { data, dias, dobro, corridos, semSuspensao } = valor;
+  const peca = pecaPorId(valor.peca);
+  // Mudar dias ou contagem à mão desfaz a escolha da peça, se deixar de bater com ela.
+  const mudar = (campo, v) => {
+    const novo = { ...valor, [campo]: v };
+    if (peca && (novo.dias !== peca.dias || novo.corridos !== peca.corridos)) novo.peca = "";
+    onChange(novo);
+  };
+  const escolherPeca = (id) => {
+    const p = pecaPorId(id);
+    onChange(p ? { ...valor, peca: id, dias: p.dias, corridos: p.corridos } : { ...valor, peca: "" });
+  };
+  const r = dias > 0 ? calcularPrazo(data, dias, { extras, emDobro: dobro, corridos, semSuspensao }) : null;
   const sit = r ? situacao(faltaPara(r, extras), corridos) : null;
 
   return (
@@ -35,7 +55,13 @@ export default function CalculadoraPrazo({ valor, onChange, extras, aberta, onAl
       </button>
       {aberta && <>
         <div style={{ fontSize: 12, color: "#666", margin: "4px 0 12px" }}>Não precisa buscar no DJEN. Em cada publicação, "Abrir na calculadora" traz os dados dela para cá.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
+        <label style={sLabel} htmlFor="calc-peca">Peça</label>
+        <select id="calc-peca" value={valor.peca || ""} onChange={(e) => escolherPeca(e.target.value)} style={{ ...sInput, marginBottom: 6 }}>
+          <option value="">Escolha a peça (opcional)</option>
+          <OpcoesPecas />
+        </select>
+        {peca && <div style={{ fontSize: 13, color: "#555", marginBottom: 10 }}>{peca.dias} dias {peca.corridos ? "corridos" : "úteis"} · {peca.artigo}{peca.obs ? ` · ${peca.obs}` : ""}</div>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, marginTop: peca ? 0 : 6 }}>
           <div>
             <label style={sLabel} htmlFor="calc-data">Disponibilizada em</label>
             <input id="calc-data" type="date" value={data} onChange={(e) => mudar("data", e.target.value)} style={sInput} />
@@ -52,13 +78,14 @@ export default function CalculadoraPrazo({ valor, onChange, extras, aberta, onAl
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <button onClick={() => mudar("corridos", false)} style={sChip(!corridos)} aria-pressed={!corridos}>Dias úteis</button>
           <button onClick={() => mudar("corridos", true)} style={sChip(corridos)} aria-pressed={corridos}>Dias corridos</button>
+          {corridos && <button onClick={() => mudar("semSuspensao", !semSuspensao)} style={sChip(semSuspensao)} aria-pressed={!!semSuspensao} title="Réu preso, Lei Maria da Penha ou medida urgente: não para de 20/12 a 20/01 (CPP, art. 798-A)">Réu preso / urgente</button>}
         </div>
         {r ? (
           <div style={{ background: sit.fundo, borderRadius: 10, padding: "12px 14px" }} aria-live="polite">
             <div style={{ fontSize: 22, fontWeight: "bold", color: sit.cor, marginBottom: 4 }}>Vence {dataComDia(r.vencimento)}</div>
             <div style={sLinha}><span>Publicação</span><span>{dataComDia(r.publicacao)}</span></div>
             <div style={sLinha}><span>1º dia do prazo</span><span>{dataComDia(r.inicio)}</span></div>
-            <div style={sLinha}><span>Contagem</span><span>{r.dias} dias {corridos ? "corridos" : "úteis"}{dobro ? " (em dobro)" : ""}</span></div>
+            <div style={sLinha}><span>Contagem</span><span>{r.dias} dias {corridos ? "corridos" : "úteis"}{dobro ? " (em dobro)" : ""}{r.semSuspensao ? ", sem suspensão" : ""}</span></div>
             <div style={sLinha}><span>Situação hoje</span><strong style={{ color: sit.cor }}>{sit.texto}</strong></div>
             <div style={{ fontSize: 13, color: "#6a4a10", background: "rgba(230,160,40,0.16)", borderRadius: 8, padding: "8px 10px", marginTop: 8, lineHeight: 1.45 }}>
               {r.pulados.length ? <>Não contou: {r.pulados.join("; ")}.</> : <>Nenhum feriado ou suspensão no caminho (só fins de semana{corridos ? ", que contam em dias corridos" : ""}).</>}

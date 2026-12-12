@@ -73,36 +73,41 @@ export function lerExtras(texto) {
 }
 
 // Devolve { publicacao, inicio, vencimento, dias, corridos, pulados } (datas UTC) ou null.
-// corridos: conta todos os dias (ex.: processo penal); começa no 1º dia com expediente após a
-// publicação e, se terminar em dia sem expediente, passa para o próximo dia com expediente.
-export function calcularPrazo(disponibilizacao, dias, { extras = new Set(), emDobro = false, corridos = false } = {}) {
+// corridos: conta todos os dias (processo penal, CPP, art. 798); começa no 1º dia útil após a
+// publicação, para de 20/12 a 20/01 (CPP, art. 798-A) e, se terminar em dia sem expediente,
+// passa para o próximo dia útil. semSuspensao: réu preso, Lei Maria da Penha ou medida urgente
+// (não para de 20/12 a 20/01; só o fim do prazo passa do recesso forense).
+export function calcularPrazo(disponibilizacao, dias, { extras = new Set(), emDobro = false, corridos = false, semSuspensao = false } = {}) {
   const d0 = lerIso(disponibilizacao);
   const n = Math.max(1, Math.floor(Number(dias) || 0)) * (emDobro ? 2 : 1);
   if (!d0) return null;
   const publicacao = proximoUtil(d0, extras, false);
   let inicio, vencimento;
   if (corridos) {
+    const parado = (x) => !semSuspensao && suspensao(x);
     inicio = proximoUtil(publicacao, extras, false);
-    vencimento = somarDias(inicio, n - 1);
-    if (!util(vencimento, extras, false)) vencimento = proximoUtil(vencimento, extras, false);
+    while (parado(inicio)) inicio = proximoUtil(inicio, extras, false);
+    vencimento = inicio;
+    for (let c = 1; c < n;) { vencimento = somarDias(vencimento, 1); if (!parado(vencimento)) c++; }
+    while (!util(vencimento, extras, false) || parado(vencimento)) vencimento = somarDias(vencimento, 1);
   } else {
     inicio = proximoUtil(publicacao, extras, true);
     vencimento = inicio;
     for (let i = 1; i < n; i++) vencimento = proximoUtil(vencimento, extras, true);
   }
-  return { publicacao, inicio, vencimento, dias: n, corridos, pulados: diasPulados(d0, vencimento, extras, corridos) };
+  return { publicacao, inicio, vencimento, dias: n, corridos, semSuspensao: corridos && semSuspensao, pulados: diasPulados(d0, vencimento, extras, corridos, semSuspensao) };
 }
 
 // Por que o prazo andou mais que o calendário: feriados, feriados locais e suspensões
 // (sem contar fins de semana) entre a disponibilização e o vencimento, em frases curtas.
-export function diasPulados(d0, vencimento, extras = new Set(), corridos = false) {
+export function diasPulados(d0, vencimento, extras = new Set(), corridos = false, semSuspensao = false) {
   const motivos = [];
   let suspenso = null, recessoVisto = null;
   for (let x = somarDias(d0, 1); x < vencimento; x = somarDias(x, 1)) {
     const k = iso(x), ano = x.getUTCFullYear();
-    if (!corridos && suspensao(x)) {
+    if (!(corridos && semSuspensao) && suspensao(x)) {
       const ini = x.getUTCMonth() === 11 ? ano : ano - 1;
-      if (suspenso !== ini) { suspenso = ini; motivos.push(`prazos suspensos de 20/12/${ini} a 20/01/${ini + 1} (CPC, art. 220)`); }
+      if (suspenso !== ini) { suspenso = ini; motivos.push(`prazos suspensos de 20/12/${ini} a 20/01/${ini + 1} (${corridos ? "CPP, art. 798-A" : "CPC, art. 220"})`); }
       continue;
     }
     if (corridos && recesso(x)) {

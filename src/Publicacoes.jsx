@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calcularPrazo, dataBR as dataPrazo, lerExtras, prazoNoTexto } from "./prazos.js";
-import CalculadoraPrazo, { dataComDia, faltaPara, situacao } from "./CalculadoraPrazo.jsx";
+import CalculadoraPrazo, { OpcoesPecas, dataComDia, faltaPara, situacao } from "./CalculadoraPrazo.jsx";
+import { pecaPorId } from "./pecas.js";
 
 const GOLD = "#9a6e1e";
 const GOLD_L = "#b8891f";
@@ -69,7 +70,7 @@ export default function Publicacoes() {
   const extras = useMemo(() => lerExtras(feriadosTexto), [feriadosTexto]);
   // Calculadora avulsa
   const [calcAberta, setCalcAberta] = useState(() => ler("pub_calc_aberta", true));
-  const [calc, setCalc] = useState(() => ({ data: isoLocal(new Date()), dias: ler("pub_prazo_padrao", 5) || 15, dobro: false, corridos: false }));
+  const [calc, setCalc] = useState(() => ({ data: isoLocal(new Date()), dias: ler("pub_prazo_padrao", 5) || 15, dobro: false, corridos: false, semSuspensao: false, peca: "" }));
   const calcRef = useRef(null);
   const feriadosRef = useRef(null);
 
@@ -115,7 +116,11 @@ export default function Publicacoes() {
   function mudarPrazo(id, campo, valor) {
     setPrazos((prev) => {
       const item = { ...prev[id], [campo]: valor };
-      if (valor === undefined || valor === false) delete item[campo];
+      if (valor === undefined || valor === false || valor === "") delete item[campo];
+      // Escolher a peça preenche dias e contagem; mudar um deles à mão desfaz a peça.
+      if (campo === "peca") { const pc = pecaPorId(valor); if (pc) { item.dias = pc.dias; if (pc.corridos) item.corridos = true; else delete item.corridos; } }
+      else if ((campo === "dias" || campo === "corridos") && item.peca) { const pc = pecaPorId(item.peca); if (!pc || item.dias !== pc.dias || !!item.corridos !== pc.corridos) delete item.peca; }
+      if (!item.corridos) delete item.semSuspensao;
       const novo = { ...prev, [id]: item };
       if (!Object.keys(item).length) delete novo[id];
       gravar("pub_prazos", novo);
@@ -124,7 +129,8 @@ export default function Publicacoes() {
   }
 
   function abrirNaCalculadora(p, pz) {
-    setCalc({ data: String(p.data).slice(0, 10), dias: pz.diasBase || prazoPadrao || 5, dobro: !!prazos[p.id]?.dobro, corridos: !!prazos[p.id]?.corridos });
+    const e = prazos[p.id] || {};
+    setCalc({ data: String(p.data).slice(0, 10), dias: pz.diasBase || prazoPadrao || 5, dobro: !!e.dobro, corridos: !!e.corridos, semSuspensao: !!e.semSuspensao, peca: e.peca || "" });
     setCalcAberta(true); gravar("pub_calc_aberta", true);
     setTimeout(() => calcRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   }
@@ -144,7 +150,7 @@ export default function Publicacoes() {
     const origem = escolhido != null ? "escolhido" : doTexto ? "texto" : "padrao";
     const base = { diasBase: dias, origem, original, origemOriginal: doTexto ? "lido no texto" : "padrão" };
     if (!dias) return { dias: 0, ...base };
-    const r = calcularPrazo(p.data, dias, { extras, emDobro: !!prazos[p.id]?.dobro, corridos: !!prazos[p.id]?.corridos });
+    const r = calcularPrazo(p.data, dias, { extras, emDobro: !!prazos[p.id]?.dobro, corridos: !!prazos[p.id]?.corridos, semSuspensao: !!prazos[p.id]?.semSuspensao });
     return r ? { ...r, ...base, falta: faltaPara(r, extras) } : { dias: 0, ...base };
   }
 
@@ -310,6 +316,11 @@ export default function Publicacoes() {
                 </div>
                 ) : (
                 <div style={{ fontFamily: "sans-serif", fontSize: 13, color: "#444", margin: "0 0 10px", padding: "10px 12px", borderRadius: 8, background: sit ? sit.fundo : "rgba(0,0,0,0.04)", lineHeight: 1.5 }}>
+                  <select value={prazos[p.id]?.peca || ""} onChange={(e) => mudarPrazo(p.id, "peca", e.target.value)} style={{ ...sMiniInput, width: "100%", maxWidth: 420, marginBottom: 8, padding: "6px 6px" }} aria-label="Peça">
+                    <option value="">Escolher peça (opcional)</option>
+                    <OpcoesPecas />
+                  </select>
+                  {pecaPorId(prazos[p.id]?.peca) && <div style={{ color: "#555", fontSize: 12, margin: "-4px 0 6px" }}>{pecaPorId(prazos[p.id].peca).artigo}{pecaPorId(prazos[p.id].peca).obs ? ` · ${pecaPorId(prazos[p.id].peca).obs}` : ""}</div>}
                   <div style={{ display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
                     <span style={{ whiteSpace: "nowrap" }}>⏱ Prazo: <input type="number" inputMode="numeric" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.min(120, Math.max(0, Number(e.target.value) || 0)))} style={sMiniInput} aria-label="Dias de prazo (0 = sem prazo)" /> dias{" "}
                       <select value={prazos[p.id]?.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
@@ -317,6 +328,7 @@ export default function Publicacoes() {
                       </select></span>
                     {pz.origem !== "escolhido" && pz.diasBase > 0 && <span style={{ color: "#777" }}>({pz.origem === "texto" ? "lido no texto" : "padrão"})</span>}
                     <label style={{ cursor: "pointer" }}><input type="checkbox" checked={!!prazos[p.id]?.dobro} onChange={(e) => mudarPrazo(p.id, "dobro", e.target.checked)} /> em dobro</label>
+                    {prazos[p.id]?.corridos && <label style={{ cursor: "pointer" }} title="Réu preso, Lei Maria da Penha ou medida urgente: não para de 20/12 a 20/01 (CPP, art. 798-A)"><input type="checkbox" checked={!!prazos[p.id]?.semSuspensao} onChange={(e) => mudarPrazo(p.id, "semSuspensao", e.target.checked)} /> réu preso / urgente</label>}
                     {pz.origem === "escolhido" && pz.original !== pz.diasBase && (
                       <button onClick={() => mudarPrazo(p.id, "dias", undefined)} style={{ ...sLink, padding: 0, fontSize: 13 }}>voltar para {pz.original} ({pz.origemOriginal})</button>
                     )}
@@ -324,7 +336,7 @@ export default function Publicacoes() {
                   {pz.vencimento
                     ? <>
                         <div style={{ marginTop: 6 }}><strong style={{ color: sit.cor, fontSize: 15 }}>Vence {dataComDia(pz.vencimento)}</strong></div>
-                        <div style={{ color: "#555" }}>Publicada {dataPrazo(pz.publicacao)} · 1º dia {dataPrazo(pz.inicio)} · {pz.dias} dias {pz.corridos ? "corridos" : "úteis"}</div>
+                        <div style={{ color: "#555" }}>Publicada {dataPrazo(pz.publicacao)} · 1º dia {dataPrazo(pz.inicio)} · {pz.dias} dias {pz.corridos ? "corridos" : "úteis"}{pz.semSuspensao ? ", sem suspensão" : ""}</div>
                         {pz.pulados.length > 0 && <div style={{ color: "#6a4a10", fontSize: 12 }}>Não contou: {pz.pulados.join("; ")}.</div>}
                       </>
                     : <div style={{ color: "#777", marginTop: 4 }}>Sem prazo (0 dias). Digite o número de dias para calcular.</div>}

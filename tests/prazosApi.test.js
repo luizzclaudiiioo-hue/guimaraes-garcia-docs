@@ -55,10 +55,10 @@ test("grava e lê de volta", async () => {
 });
 
 test("limpa dados estranhos antes de gravar", () => {
-  const d = limpar({ prazoPadrao: "999", feriados: 123, prazos: { a: { dias: -4, corridos: 1, outro: "x" }, b: null, c: {} }, extra: true });
+  const d = limpar({ prazoPadrao: "999", feriados: 123, prazos: { a: { dias: -4, corridos: 1, outro: "x" }, b: null, c: {}, e: { dias: 5, corridos: true, semSuspensao: true, peca: "cpp-apelacao" }, f: { dias: 5, semSuspensao: true, peca: "<script>" } }, extra: true });
   assert.equal(d.prazoPadrao, 120);
   assert.equal(d.feriados, "123");
-  assert.deepEqual(d.prazos, { a: { dias: 0, corridos: true } });
+  assert.deepEqual(d.prazos, { a: { dias: 0, corridos: true }, e: { dias: 5, corridos: true, semSuspensao: true, peca: "cpp-apelacao" }, f: { dias: 5 } });
   assert.equal("extra" in d, false);
   assert.equal(limpar(null).prazoPadrao, 5);
 });

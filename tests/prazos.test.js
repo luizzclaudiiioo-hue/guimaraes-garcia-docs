@@ -133,13 +133,24 @@ test("prazo em dias corridos: conta fim de semana e termina em dia útil", () =>
   assert.equal(iso(calcularPrazo("2026-03-02", 10, { corridos: true }).vencimento), "2026-03-13");
 });
 
-test("dias corridos não param de 07/01 a 20/01, só no recesso", () => {
-  // Quinta 17/12/2026 → publicada 18/12 → começa no 1º dia com expediente: quinta 07/01/2027.
-  // 5 dias corridos: 07 a 11/01 → segunda 11/01/2027.
+test("dias corridos param de 20/12 a 20/01 (CPP, art. 798-A)", () => {
+  // Quinta 17/12/2026 → publicada 18/12 → prazo só começa quinta 21/01/2027; 5 dias corridos → segunda 25/01.
   const r = calcularPrazo("2026-12-17", 5, { corridos: true });
+  assert.equal(iso(r.inicio), "2027-01-21");
+  assert.equal(iso(r.vencimento), "2027-01-25");
+  assert.deepEqual(r.pulados, ["prazos suspensos de 20/12/2026 a 20/01/2027 (CPP, art. 798-A)"]);
+  // Segunda 14/12/2026 → publicada 15/12 → começa 16/12; contam 16 a 19/12 (4 dias), param, voltam 21/01 → 5º dia.
+  assert.equal(iso(calcularPrazo("2026-12-14", 5, { corridos: true }).vencimento), "2027-01-21");
+});
+
+test("réu preso: dias corridos não param, só o fim passa do recesso", () => {
+  // Quinta 17/12/2026 → publicada 18/12 → 1º dia útil seguinte com expediente: quinta 07/01/2027 → 5 dias → 11/01.
+  const r = calcularPrazo("2026-12-17", 5, { corridos: true, semSuspensao: true });
   assert.equal(iso(r.inicio), "2027-01-07");
   assert.equal(iso(r.vencimento), "2027-01-11");
   assert.deepEqual(r.pulados, ["recesso forense de 20/12/2026 a 06/01/2027"]);
+  // Segunda 14/12/2026 → começa 16/12; 5 dias corridos → domingo 20/12 → recesso → 07/01/2027.
+  assert.equal(iso(calcularPrazo("2026-12-14", 5, { corridos: true, semSuspensao: true }).vencimento), "2027-01-07");
 });
 
 test("lista do que foi pulado: feriados, feriados locais e suspensão", () => {

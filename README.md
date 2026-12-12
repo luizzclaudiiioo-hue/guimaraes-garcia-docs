@@ -75,6 +75,15 @@ que não foi contado (feriados, suspensões). Cada publicação tem "Abrir na ca
 Em dias corridos, o prazo começa no 1º dia com expediente após a publicação e, se terminar
 em dia sem expediente, passa para o próximo. Código: `src/CalculadoraPrazo.jsx`.
 
+**Prazos por peça.** A calculadora e cada publicação têm a lista **Peça**, com os prazos
+principais já salvos e o artigo de lei: CPC e Juizado Especial Cível em dias úteis
+(contestação, réplica, embargos de declaração, apelação, agravos, REsp/RE, embargos à
+execução, impugnação ao cumprimento…) e CPP e Juizado Especial Criminal em dias corridos
+(resposta à acusação, memoriais, apelação e razões, RESE e razões, embargos, agravo em
+execução, REsp/RE e agravo regimental penais…). Em dias corridos, o prazo para de 20/12 a
+20/01 (CPP, art. 798-A), salvo se marcado "réu preso / urgente". Para incluir ou mudar uma
+peça, edite `src/pecas.js` e rode `npm test`.
+
 **Prazos em todos os aparelhos.** O prazo escolhido em cada publicação, o prazo padrão e os
 feriados locais ficam guardados no servidor (`api/prazos.js`), para valer no computador e no
 celular. Para ligar: na Vercel, abra o projeto → **Storage** → **Create Database** →
