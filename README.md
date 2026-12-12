@@ -57,6 +57,13 @@ E as ferramentas de PDF:
 - **Numerar**: "Página 1 de 10", "1", "1/10" ou "Fls. 1", na posição escolhida, começando
   em qualquer número e, se quiser, sem numerar a capa. Funciona em páginas deitadas.
 
+**Várias modificações no mesmo documento:** depois de cada etapa aparece "Fazer outra
+modificação neste arquivo", que leva o resultado direto para outra função (por exemplo,
+Juntar → Numerar → Comprimir), sem escolher o arquivo de novo; o app mostra as etapas já
+feitas. Ao trocar de função, os arquivos que servem para ela continuam na lista. Com
+"Baixar o resultado automaticamente" desmarcado, nada é baixado nas etapas
+intermediárias: o resultado final é baixado no botão ⬇.
+
 PDFs protegidos contra edição entram como imagem (com aviso). Se o PDF tiver assinatura
 digital, o app avisa que o arquivo novo não mantém a validade da assinatura.
 

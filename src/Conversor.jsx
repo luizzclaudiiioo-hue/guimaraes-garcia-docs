@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { baixar } from "./arquivoLocal.js";
+import { baixar as baixarArquivo } from "./arquivoLocal.js";
 import { docxParaPdf } from "./PreviaDocumento.jsx";
 import { imagensParaPdf, nomeBase, pdfParaImagens, pdfParaWord } from "./conversoes.js";
 import { FORMATOS, NIVEIS, POSICOES, comprimirPdf, contarPaginas, ehPdf, girarPaginas, juntarArquivos, miniaturas, numerarPaginas, separarPdf } from "./ferramentasPdf.js";
@@ -43,15 +43,19 @@ function motivoRecusa(modo, f) {
   return "um PDF";
 }
 
-async function baixarVarios(lista, nomeZip) {
-  if (lista.length === 1) { baixar(lista[0].blob, lista[0].nome); return lista[0].nome; }
+async function baixarVariosArquivos(lista, nomeZip) {
+  if (lista.length === 1) { baixarArquivo(lista[0].blob, lista[0].nome); return lista[0].nome; }
   // O navegador bloqueia muitos downloads seguidos: vários arquivos vão num .zip.
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
   lista.forEach((x) => zip.file(x.nome, x.blob));
-  baixar(await zip.generateAsync({ type: "blob" }), nomeZip);
+  baixarArquivo(await zip.generateAsync({ type: "blob" }), nomeZip);
   return `${nomeZip} (${lista.length} arquivos)`;
 }
+
+const TIPO = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", jpg: "image/jpeg", zip: "application/zip" };
+const comoArquivo = (g) => new File([g.blob], g.nome, { type: TIPO[g.nome.split(".").pop().toLowerCase()] || g.blob.type });
+const novoItem = (f) => ({ id: Math.random().toString(36).slice(2), f });
 
 const sCampo = { padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.2)", fontSize: 13 };
 
@@ -84,6 +88,10 @@ export default function Conversor() {
   const [inicio, setInicio] = useState("1");
   const [pularPrimeira, setPularPrimeira] = useState(false);
   const [tamNum, setTamNum] = useState(10);
+  // Várias modificações no mesmo documento: o resultado de uma etapa pode seguir para outra.
+  const [gerados, setGerados] = useState([]); // [{ nome, blob }] da última etapa
+  const [etapas, setEtapas] = useState([]); // nomes das etapas já feitas neste documento
+  const [baixarAuto, setBaixarAuto] = useState(() => localStorage.getItem("conversor.baixarAuto") !== "nao");
   const entrada = useRef(null);
   const m = MODOS.find((x) => x.id === modo);
   const unico = arquivos[0]?.f;
@@ -111,12 +119,33 @@ export default function Conversor() {
     return () => { vivo = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [unico, modo]);
 
+  // Ao trocar de função, os arquivos que servem para a nova função continuam na lista.
   function trocarModo(id) {
     if (convertendo) return;
+    const nm = MODOS.find((x) => x.id === id);
+    const ficam = arquivos.filter((a) => confere(id, a.f));
     setModo(id);
-    setArquivos([]);
+    setArquivos(nm.varios ? ficam : ficam.slice(0, 1));
+    if (!ficam.length) setEtapas([]);
     setResultado(null);
+    setGerados([]);
     setProgresso("");
+  }
+
+  // Leva o resultado da última etapa para outra função, sem escolher o arquivo de novo.
+  function continuarCom(id) {
+    const nm = MODOS.find((x) => x.id === id);
+    const fs = gerados.map(comoArquivo).filter((f) => confere(id, f));
+    setModo(id);
+    setArquivos((nm.varios ? fs : fs.slice(0, 1)).map(novoItem));
+    setResultado(null);
+    setGerados([]);
+    setProgresso("");
+  }
+
+  function mudarBaixarAuto(v) {
+    setBaixarAuto(v);
+    localStorage.setItem("conversor.baixarAuto", v ? "sim" : "nao");
   }
 
   function adicionar(lista) {
@@ -124,7 +153,8 @@ export default function Conversor() {
     const validos = todos.filter((f) => confere(modo, f));
     const recusados = todos.filter((f) => !confere(modo, f));
     setResultado(recusados.length ? { ok: [], avisos: [], erros: recusados.map((f) => `"${f.name}" não é ${motivoRecusa(modo, f)}.`) } : null);
-    const novos = validos.map((f) => ({ id: Math.random().toString(36).slice(2), f }));
+    const novos = validos.map(novoItem);
+    if (novos.length) { setEtapas([]); setGerados([]); }
     if (!m.varios) { if (novos.length) setArquivos(novos.slice(0, 1)); }
     else setArquivos((a) => [...a, ...novos]);
   }
@@ -137,8 +167,16 @@ export default function Conversor() {
     if (!arquivos.length || convertendo) return;
     setConvertendo(true);
     setResultado(null);
-    const ok = [], erros = [], avisos = [];
+    setGerados([]);
+    const ok = [], erros = [], avisos = [], feitos = [];
     const fs = arquivos.map((a) => a.f);
+    // Guarda cada arquivo gerado (para continuar com ele) e baixa, se estiver no automático.
+    const baixar = (blob, nome) => { feitos.push({ blob, nome }); if (baixarAuto) baixarArquivo(blob, nome); };
+    const baixarVarios = async (lista, nomeZip) => {
+      feitos.push(...lista);
+      if (!baixarAuto) return lista.length === 1 ? lista[0].nome : `${lista.length} arquivos`;
+      return baixarVariosArquivos(lista, nomeZip);
+    };
     try {
       if (modo === "img-pdf") {
         const grupos = umPdf ? [fs] : fs.map((f) => [f]);
@@ -155,6 +193,7 @@ export default function Conversor() {
             setProgresso(`Abrindo "${f.name}"…`);
             const imgs = await pdfParaImagens(f, { dpi, aoProgredir: (t) => setProgresso(`${f.name}: ${t}`) });
             if (imgs.length === 1) { baixar(imgs[0].blob, imgs[0].nome); ok.push(imgs[0].nome); }
+            else if (!baixarAuto) { feitos.push(...imgs); ok.push(`${imgs.length} imagens de "${f.name}"`); }
             else {
               // Várias páginas: um .zip com as imagens (o navegador bloqueia muitos downloads seguidos).
               setProgresso(`${f.name}: juntando as ${imgs.length} imagens num .zip…`);
@@ -162,7 +201,8 @@ export default function Conversor() {
               const zip = new JSZip();
               imgs.forEach((x) => zip.file(x.nome, x.blob));
               const nome = `${nomeBase(f.name)}-imagens.zip`;
-              baixar(await zip.generateAsync({ type: "blob" }), nome);
+              feitos.push(...imgs);
+              if (baixarAuto) baixarArquivo(await zip.generateAsync({ type: "blob" }), nome);
               ok.push(`${nome} (${imgs.length} imagens)`);
             }
           } catch (e) { erros.push(e.message); }
@@ -237,6 +277,8 @@ export default function Conversor() {
       setConvertendo(false);
       setProgresso("");
       setResultado({ ok, erros, avisos });
+      setGerados(feitos);
+      if (feitos.length) setEtapas((e) => [...e, m.grupo ? m.titulo : `${m.de} → ${m.para}`]);
       if (ok.length && !erros.length && m.varios) setArquivos([]);
     }
   }
@@ -392,6 +434,14 @@ export default function Conversor() {
         </div>
       )}
 
+      <label style={{ ...sOpcao, marginTop: 14, fontSize: 12, color: "#555" }}>
+        <input type="checkbox" checked={baixarAuto} onChange={(e) => mudarBaixarAuto(e.target.checked)} />
+        Baixar o resultado automaticamente {baixarAuto ? "" : "(desmarcado: você baixa só no final, depois de todas as modificações)"}
+      </label>
+      {etapas.length > 0 && arquivos.length > 0 && !resultado && (
+        <p style={{ fontSize: 12, color: "#777", margin: "8px 0 0" }}>Continuando com o resultado de: {etapas.join(" → ")}</p>
+      )}
+
       <button onClick={converter} disabled={!arquivos.length || convertendo} style={sBtn(!arquivos.length || convertendo)}>
         {convertendo ? "⏳ Processando…" : m.grupo ? m.botao : `Converter para ${m.para}`}
       </button>
@@ -401,9 +451,38 @@ export default function Conversor() {
         <div style={{ marginTop: 14, fontSize: 13, lineHeight: 1.55 }}>
           {resultado.ok.length > 0 && (
             <div style={{ background: "rgba(74,122,74,0.12)", border: "1px solid rgba(74,122,74,0.3)", borderRadius: 8, padding: "10px 12px", color: "#2f5a2f", marginBottom: 8 }}>
-              ✅ Baixado{resultado.ok.length > 1 ? "s" : ""}: {resultado.ok.join(", ")}
+              ✅ {baixarAuto ? `Baixado${resultado.ok.length > 1 ? "s" : ""}` : "Pronto"}: {resultado.ok.join(", ")}
+              {gerados.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                  {gerados.length > 1 && <button style={sMini} onClick={() => baixarVariosArquivos(gerados, `${nomeBase(gerados[0].nome)}-arquivos.zip`)}>⬇ Baixar tudo (.zip)</button>}
+                  {gerados.slice(0, 12).map((g, i) => (
+                    <button key={i} style={sMini} onClick={() => baixarArquivo(g.blob, g.nome)} title="Baixar este arquivo">⬇ {g.nome}</button>
+                  ))}
+                  {gerados.length > 12 && <span style={{ fontSize: 12 }}>e mais {gerados.length - 12}…</span>}
+                </div>
+              )}
             </div>
           )}
+          {gerados.length > 0 && (() => {
+            const fs = gerados.map(comoArquivo);
+            const destinos = MODOS.filter((x) => fs.some((f) => confere(x.id, f)));
+            if (!destinos.length) return null;
+            return (
+              <div style={{ background: "rgba(154,110,30,0.08)", border: `1px solid rgba(154,110,30,0.35)`, borderRadius: 8, padding: "10px 12px", marginBottom: 8, color: "#4a3a1a" }}>
+                <div style={{ marginBottom: 6 }}>
+                  <b>Fazer outra modificação {fs.length > 1 ? "nesses arquivos" : "neste arquivo"}:</b>
+                  {etapas.length > 0 && <span style={{ color: "#777", fontSize: 12 }}> · já feito: {etapas.join(" → ")}</span>}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {destinos.map((x) => (
+                    <button key={x.id} onClick={() => continuarCom(x.id)} style={{ ...sMini, background: "#fff", padding: "4px 10px", fontSize: 13 }}>
+                      {x.icone} {x.grupo ? x.titulo : `${x.de} → ${x.para}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {resultado.avisos.map((a, i) => (
             <div key={i} style={{ background: "#fdf3dc", border: "1px solid #e4cf9c", borderRadius: 8, padding: "8px 12px", color: "#5a4210", marginBottom: 6 }}>⚠️ {a}</div>
           ))}
