@@ -52,7 +52,9 @@ function util(d, extras, contagem) {
   const sem = d.getUTCDay();
   if (sem === 0 || sem === 6) return false;
   const k = iso(d);
-  if (feriados(d.getUTCFullYear()).has(k) || extras.has(k)) return false;
+  if (extras.has(k)) return false;
+  // "Houve expediente" cadastrado pelo escritório vale mais que a lista nacional (ex.: tribunal que trabalha no Carnaval).
+  if (feriados(d.getUTCFullYear()).has(k) && !extras.uteis?.has(k)) return false;
   return contagem ? !suspensao(d) : !recesso(d);
 }
 
@@ -62,15 +64,34 @@ function proximoUtil(d, extras, contagem) {
   return x;
 }
 
+// Data que existe no calendário (31/02 não vira 03/03).
+function dataReal(ano, mes, dia) {
+  const d = new Date(Date.UTC(ano, mes - 1, dia));
+  return d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia ? d : null;
+}
+
 // "10/03/2026, 2026-03-11" → Set de datas ISO (feriados locais e suspensões).
+// Linha com "expediente" ou começando com "+" (ex.: "+16/02/2027 houve expediente") marca um dia
+// da lista nacional em que o tribunal trabalhou: fica em s.uteis e volta a contar.
+// Datas que não existem (ex.: 31/02) ficam em s.invalidas, para a tela avisar.
 export function lerExtras(texto) {
   const s = new Set();
-  for (const m of String(texto || "").matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2})/g)) {
-    const d = m[1] ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : new Date(Date.UTC(+m[4], +m[5] - 1, +m[6]));
-    if (!isNaN(d)) s.add(iso(d));
+  s.uteis = new Set();
+  s.invalidas = [];
+  for (const linha of String(texto || "").split(/\n/)) {
+    const util = /^\s*\+|expediente/i.test(linha);
+    for (const m of linha.matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2})/g)) {
+      const d = m[1] ? dataReal(+m[3], +m[2], +m[1]) : dataReal(+m[4], +m[5], +m[6]);
+      if (!d) { s.invalidas.push(m[0]); continue; }
+      if (util) s.uteis.add(iso(d)); else s.add(iso(d));
+    }
   }
   return s;
 }
+
+// Feriados da lista nacional que não são feriado por lei em todo o país: a maioria dos
+// tribunais não tem expediente, mas há os que trabalham. A tela pede para conferir.
+const CONFERIR = new Set(["Carnaval", "Corpus Christi"]);
 
 // Devolve { publicacao, inicio, vencimento, dias, corridos, pulados } (datas UTC) ou null.
 // corridos: conta todos os dias (processo penal, CPP, art. 798); começa no 1º dia útil após a
@@ -117,8 +138,8 @@ export function diasPulados(d0, vencimento, extras = new Set(), corridos = false
     }
     const sem = x.getUTCDay();
     if (sem === 0 || sem === 6) continue;
-    const nome = feriados(ano).get(k);
-    if (nome) motivos.push(`${nome} (${dataBR(x).slice(0, 5)})`);
+    const nome = extras.uteis?.has(k) ? null : feriados(ano).get(k);
+    if (nome) motivos.push(`${nome} (${dataBR(x).slice(0, 5)})${CONFERIR.has(nome) ? " [confira se o seu tribunal teve expediente]" : ""}`);
     else if (extras.has(k)) motivos.push(`feriado local ou suspensão (${dataBR(x).slice(0, 5)})`);
   }
   return [...new Set(motivos)];
@@ -137,16 +158,53 @@ export function diasUteisAte(vencimento, { extras = new Set(), hoje = new Date()
   return n === 0 ? passo : n; // vencimento em dia não útil após hoje ainda conta como "falta 1"
 }
 
-const NUMEROS = { um: 1, dois: 2, tres: 3, três: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, vinte: 20, trinta: 30, sessenta: 60, noventa: 90 };
-// Procura "prazo de 15 (quinze) dias", "no prazo de cinco dias", "em 10 dias úteis" no texto.
-export function prazoNoTexto(texto) {
-  const t = String(texto || "").toLowerCase();
-  const m = /prazo\s+(?:comum\s+|legal\s+|sucessivo\s+)?de\s+(\d{1,3}|[a-zçêã]+)(?:\s*\([^)]{1,25}\))?\s+dias/.exec(t)
-    || /\b(?:em|no prazo de|dentro de)\s+(\d{1,3}|[a-zçêã]+)(?:\s*\([^)]{1,25}\))?\s+dias(?:\s+úteis)?/.exec(t);
-  if (!m) return null;
-  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMEROS[m[1]];
-  return n && n <= 120 ? n : null;
+const UNIDADES = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19 };
+const DEZENAS = { vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100 };
+const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// "15", "quinze", "quarenta e cinco", "cento e vinte" → número (ou null).
+export function numeroPorExtenso(t) {
+  const s = semAcento(String(t || "").trim().toLowerCase());
+  if (/^\d+$/.test(s)) return Number(s);
+  let n = 0;
+  for (const parte of s.split(/\s+e\s+/)) {
+    const v = UNIDADES[parte] ?? DEZENAS[parte];
+    if (v == null) return null;
+    n += v;
+  }
+  return n || null;
 }
+
+const NUM = "(\\d{1,3}|[a-zçêãéô]+(?:\\s+e\\s+[a-zçêãéô]+){0,2})";
+const PARENT = "(?:\\s*\\([^)]{1,30}\\))?";
+const RE_PRAZO = new RegExp(
+  `(?:prazo\\s+(?:comum\\s+|legal\\s+|sucessivo\\s+|improrrog[aá]vel\\s+)?de|\\bem|\\bno prazo de|\\bdentro de)\\s+${NUM}${PARENT}\\s+(dias|horas)(\\s+(?:[uú]teis|corridos))?`, "g");
+
+// Lê os prazos do texto da publicação. Devolve o primeiro, convertido em dias (horas → dias,
+// arredondando para cima), com o trecho de onde saiu e se havia outros prazos diferentes.
+// { dias, horas, trecho, outros: ["5 dias", …] } ou null.
+export function lerPrazoDoTexto(texto) {
+  const t = String(texto || "").toLowerCase();
+  const achados = [];
+  for (const m of t.matchAll(RE_PRAZO)) {
+    const n = numeroPorExtenso(m[1]);
+    if (!n || n > (m[2] === "horas" ? 720 : 120)) continue;
+    const horas = m[2] === "horas" ? n : null;
+    const ini = Math.max(0, m.index - 40), fim = Math.min(t.length, m.index + m[0].length + 10);
+    const trecho = (ini > 0 ? "…" : "") + String(texto).slice(ini, fim).replace(/\s+/g, " ").trim() + (fim < t.length ? "…" : "");
+    achados.push({ dias: horas ? Math.ceil(horas / 24) : n, horas, rotulo: horas ? `${n} horas` : `${n} dias`, trecho });
+  }
+  if (!achados.length) return null;
+  const [primeiro] = achados;
+  const outros = [...new Set(achados.map((a) => a.rotulo).filter((r) => r !== primeiro.rotulo))];
+  return { dias: primeiro.dias, horas: primeiro.horas, trecho: primeiro.trecho, outros };
+}
+
+// Só o número de dias (compatível com o uso antigo).
+export const prazoNoTexto = (texto) => lerPrazoDoTexto(texto)?.dias ?? null;
+
+// Publicação de matéria penal (conta em dias corridos, CPP, art. 798), pela classe, órgão ou tipo.
+const RE_PENAL = /criminal|crimes?\b|penal|penais|inqu[eé]rito|jecrim|\bj[uú]ri\b|habeas|t[oó]xicos|entorpecentes|viol[eê]ncia dom[eé]stica|maria da penha|execu[cç][aã]o da pena|medidas? protetivas?|termo circunstanciado/i;
+export const ehPenal = (p) => RE_PENAL.test([p?.classe, p?.orgao, p?.tipo].filter(Boolean).join(" "));
 
 // Dias de calendário de hoje até o vencimento (0 = vence hoje; negativo = vencido).
 export function diasCorridosAte(vencimento, { hoje = new Date() } = {}) {

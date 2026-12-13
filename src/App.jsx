@@ -30,6 +30,8 @@ const EXTRACTION_PROMPT = `Você é um assistente jurídico. Extraia os dados do
 Retorne APENAS um JSON válido, sem markdown, sem texto adicional, com exatamente estas chaves:
 {
   "nome": "",
+  "genero": "",
+  "nacionalidade": "",
   "estado_civil": "",
   "profissao": "",
   "rg": "",
@@ -47,6 +49,8 @@ Retorne APENAS um JSON válido, sem markdown, sem texto adicional, com exatament
 Se algum dado não for encontrado, deixe o campo com string vazia.
 Para RG e órgão expedidor: separe o número do RG do órgão (ex: "12.345.678-9 SSP/SP" → rg: "12.345.678-9", orgao_expeditor: "SSP/SP").
 Para estado civil e profissão: normalize para minúsculas.
+Para gênero: "feminino" ou "masculino", só se o texto deixar claro (ex.: "casada", "brasileira", nome claramente feminino ou masculino); na dúvida, string vazia.
+Para nacionalidade: em minúsculas e concordando com o gênero (ex.: "brasileira", "portuguesa"); se o texto não disser, string vazia.
 
 Texto do cliente:`;
 
@@ -180,7 +184,7 @@ const CSS_LAYOUT = `
 function Navegacao({ aba, irPara }) {
   const { comPrazo, lista, lidas } = useDados();
   const [mais, setMais] = useState(false);
-  const urgentes = comPrazo.filter(({ p, pz }) => !lidas[p.id] && pz.vencimento && pz.falta >= 0 && pz.falta <= 3).length;
+  const urgentes = comPrazo.filter(({ pz }) => pz.vencimento && pz.falta >= 0 && pz.falta <= 3).length; // lidas também: ler não cumpre o prazo
   const naoLidas = (lista || []).filter((p) => !lidas[p.id] && !p.cancelada).length;
   const badge = { prazos: urgentes, publicacoes: naoLidas };
   const ativo = (id) => aba === id || (id === "documentos" && aba === "documentos");
@@ -251,11 +255,12 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ senha }),
       });
+      if (res.status === 429) throw new Error("Muitas tentativas erradas. Aguarde uma hora e tente de novo.");
       if (!res.ok) throw new Error();
       setAutenticado(true);
       setErroSenha(false);
-    } catch {
-      setErroSenha(true);
+    } catch (e) {
+      setErroSenha(e?.message?.startsWith("Muitas") ? e.message : true);
       setSenha("");
     }
   }
@@ -285,7 +290,7 @@ export default function App() {
                 placeholder="Digite sua senha"
                 style={{ width: "100%", boxSizing: "border-box", padding: "14px 16px", borderRadius: 8, border: erroSenha ? "1px solid #c0392b" : "1px solid rgba(130,90,20,0.3)", background: "rgba(255,255,255,0.08)", color: "#1a1a1a", fontFamily: "'DM Sans', sans-serif", fontSize: 14, outline: "none", marginBottom: 4 }}
               />
-              {erroSenha && <p style={{ color: "#c0392b", fontSize: 12, fontFamily: "'DM Sans', sans-serif", margin: "6px 0 0" }}>Senha incorreta. Tente novamente.</p>}
+              {erroSenha && <p style={{ color: "#c0392b", fontSize: 12, fontFamily: "'DM Sans', sans-serif", margin: "6px 0 0" }}>{typeof erroSenha === "string" ? erroSenha : "Senha incorreta. Tente novamente."}</p>}
               <button
                 onClick={verificarSenha}
                 style={{ width: "100%", marginTop: 12, padding: "14px", borderRadius: 8, border: "1px solid rgba(130,90,20,0.4)", background: "rgba(130,90,20,0.15)", color: "#9a6e1e", fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer", letterSpacing: "0.08em" }}
@@ -428,6 +433,7 @@ export default function App() {
 
   const camposCliente = [
     { key: "nome", label: "Nome completo", full: true },
+    { key: "nacionalidade", label: "Nacionalidade (vazio = brasileira/o)" },
     { key: "estado_civil", label: "Estado civil" }, { key: "profissao", label: "Profissão" },
     { key: "rg", label: "RG" }, { key: "orgao_expeditor", label: "Órgão expedidor" },
     { key: "cpf", label: "CPF" },
@@ -569,6 +575,16 @@ export default function App() {
                 {camposCliente.map(({ key, label, full }) => (
                   <Campo key={key} label={label} full={full} value={dados[key]} onChange={(v) => setDados(p => ({ ...p, [key]: v }))} />
                 ))}
+              </div>
+              {/* Gênero: faz a qualificação concordar ("brasileira, casada" ou "brasileiro, casado"). */}
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontFamily: "sans-serif", fontSize: 14 }}>
+                <span style={{ ...sLabel, margin: 0 }}>Cliente</span>
+                {[["feminino", "Mulher"], ["masculino", "Homem"]].map(([v, t]) => (
+                  <label key={v} style={{ cursor: "pointer", display: "flex", gap: 6, alignItems: "center" }}>
+                    <input type="radio" name="genero-cliente" checked={dados.genero === v} onChange={() => { setDados((p) => ({ ...p, genero: v })); setFin((p) => ({ ...p, genero: v })); }} />{t}
+                  </label>
+                ))}
+                {!dados.genero && <span style={{ color: "#8a5a10", fontSize: 12 }}>Escolha para o documento não sair com "brasileiro(a)".</span>}
               </div>
               {erro && <p style={{ color: "#e05050", fontSize: 13, marginTop: 12, fontFamily: "sans-serif" }}>{erro}</p>}
               <button onClick={() => precisaFin ? setEtapa("financeiro") : precisaExtras ? setEtapa("extras") : gerarDoc()} style={{ ...sBtn(false), marginTop: 24 }}>
@@ -719,7 +735,7 @@ export default function App() {
         </>}
 
       </div>
-      <footer className="lay-rodape">Os dados são processados de forma segura e não são armazenados.</footer>
+      <footer className="lay-rodape">Os documentos ficam neste navegador. Textos enviados à IA (Anthropic) não são usados para treinar modelos.</footer>
       </main>
     </div>
     </div>

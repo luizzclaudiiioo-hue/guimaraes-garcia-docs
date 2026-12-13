@@ -14,7 +14,7 @@ const EXTENSO_NUM = {
 
 function numExtenso(n) { return EXTENSO_NUM[parseInt(n)] || n; }
 
-function valorExtenso(valor) {
+export function valorExtenso(valor) {
   if (!valor) return '';
   const num = parseFloat((valor+'').replace(/R\$\s*/,'').replace(/\./g,'').replace(',','.'));
   if (isNaN(num)) return valor;
@@ -42,6 +42,14 @@ function valorExtenso(valor) {
       // "mil e duzentos", "mil e cinquenta", mas "mil quatrocentos e noventa e nove"
       return r===0?milStr:milStr+(r<100||r%100===0?' e ':' ')+menosDeMil(r);
     }
+    if (n < 1000000000) {
+      const mi = Math.floor(n / 1000000), r = n % 1000000;
+      const miStr = (mi === 1 ? 'um milhão' : porExtenso(mi) + ' milhões');
+      if (r === 0) return miStr + ' de';
+      const resto = porExtenso(r);
+      // "um milhão e quinhentos mil", mas "um milhão, duzentos e cinquenta mil"
+      return miStr + (/ e |, /.test(resto) ? ', ' : ' e ') + resto;
+    }
     return String(n);
   }
   const parteInteira = porExtenso(inteiro);
@@ -60,6 +68,23 @@ async function fetchTemplate(filename) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Template not found: ${filename} (${res.status})`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+// Concordância da qualificação com o gênero do cliente.
+// "casado(a)" → "casada"/"casado"; sem gênero informado, fica como está (com o "(a)").
+const FEMININO = /\b(solteir|casad|divorciad|separad|vi[uú]v|brasileir|amasiad)o\b/gi;
+export function flexionar(texto, genero) {
+  let t = String(texto || '').trim();
+  if (genero === 'feminino') return t.replace(/o\(a\)/g, 'a').replace(FEMININO, '$1a');
+  if (genero === 'masculino') return t.replace(/\(a\)/g, '');
+  return t;
+}
+export function nacionalidade(d) {
+  const n = String(d?.nacionalidade || '').trim();
+  return flexionar(n || 'brasileiro(a)', d?.genero);
+}
+export function estadoCivil(d, padrao = '') {
+  return flexionar(d?.estado_civil || padrao, d?.genero);
 }
 
 function isRed(rPrXml) { return /<w:color[^>]*w:val="(FF0000|EE0000)"/.test(rPrXml); }
@@ -216,8 +241,8 @@ export default async function handler(req, res) {
       const enderecoCompleto = `${d.rua}, ${d.numero}, ${d.bairro}, ${d.cidade} - ${d.estado}, CEP ${d.cep}`;
       const mapa = [
         { index: 0,  value: nome },
-        { index: 1,  value: 'brasileiro' },
-        { index: 2,  value: d.estado_civil ? d.estado_civil.replace('(a)','').trim() : 'solteiro' },
+        { index: 1,  value: nacionalidade(d) },
+        { index: 2,  value: estadoCivil(d, 'solteiro(a)') },
         { index: 3,  value: d.profissao },
         { index: 4,  value: d.rg },
         { index: 5,  value: orgao },
@@ -245,8 +270,8 @@ export default async function handler(req, res) {
       const stripRS = v => (v||'').replace(/^R\$\s*/,'');
       const mapa = [
         { index: 0,  value: nome },
-        { index: 1,  value: 'brasileiro' },
-        { index: 2,  value: d.estado_civil ? d.estado_civil.replace('(a)','').trim() : 'solteiro' },
+        { index: 1,  value: nacionalidade(d) },
+        { index: 2,  value: estadoCivil(d, 'solteiro(a)') },
         { index: 3,  value: d.profissao },
         { index: 4,  value: d.rg },
         { index: 5,  value: orgao },
@@ -271,8 +296,8 @@ export default async function handler(req, res) {
       const enderecoCompleto = `${d.rua}, ${d.numero}, ${d.bairro}, ${d.cidade} - ${d.estado}, CEP ${d.cep}`;
       const mapa = [
         { index: 0,  value: nome },
-        { index: 1,  value: 'brasileiro(a)' },
-        { index: 2,  value: d.estado_civil },
+        { index: 1,  value: nacionalidade(d) },
+        { index: 2,  value: estadoCivil(d) },
         { index: 3,  value: d.profissao },
         { index: 4,  value: d.rg },
         { index: 5,  value: d.cpf },
@@ -294,8 +319,8 @@ export default async function handler(req, res) {
       const enderecoCompleto = `${d.rua}, ${d.numero}, ${d.bairro}, ${d.cidade} - ${d.estado}, CEP ${d.cep}`;
       const mapa = [
         { index: 0,  value: nome },
-        { index: 1,  value: 'brasileiro(a)' },
-        { index: 2,  value: d.estado_civil },
+        { index: 1,  value: nacionalidade(d) },
+        { index: 2,  value: estadoCivil(d) },
         { index: 3,  value: d.profissao },
         { index: 4,  value: d.rg },
         { index: 5,  value: d.cpf },
@@ -313,8 +338,8 @@ export default async function handler(req, res) {
       const enderecoCompleto = `${d.rua}, ${d.numero}, ${d.bairro}, ${d.cidade} - ${d.estado}, CEP ${d.cep}`;
       const mapa = [
         { index: 0,  value: nome },
-        { index: 1,  value: 'brasileiro(a)' },
-        { index: 2,  value: d.estado_civil },
+        { index: 1,  value: nacionalidade(d) },
+        { index: 2,  value: estadoCivil(d) },
         { index: 3,  value: d.profissao },
         { index: 4,  value: d.rg },
         { index: 5,  value: orgao },
@@ -400,7 +425,7 @@ export default async function handler(req, res) {
       const mapa = [
         { index: 0,  value: nomeLocador.split(' ')[0] + ' ' },
         { index: 1,  value: nomeLocador.split(' ').slice(1).join(' ') },
-        { index: 2,  value: 'brasileiro(a)' },
+        { index: 2,  value: nacionalidade(d) },
         { index: 3,  value: d.rg },
         { index: 4,  value: orgaoLocador },
         { index: 5,  value: d.cpf },

@@ -12,6 +12,8 @@ import { paginar, paginarColunas, suportaColunasNaTela } from "./textoPaginas.js
 import { Icone } from "./textoIcones.jsx";
 import { FONTES, Numero, DialogoParagrafo, DialogoFonte, DialogoPagina, DialogoMarcaDagua, DialogoBordasPagina, DialogoColunas, DialogoNumerosLinha, DialogoOpcoes } from "./textoDialogos.jsx";
 import * as M from "./textoModelos.jsx";
+import * as B from "./biblioteca.js";
+import DOMPurify from "dompurify";
 import { cssSubstitutasTela, fontesSubstitutas, recursoDataUrl, recursoTexto } from "./fontesPdf.js";
 import { TIPOS, arquivoLembrado, baixar, escolherArquivo, gravarNoArquivo, lembrarArquivo, recursosNaoSuportados, salvarComo, suportaArquivoLocal } from "./arquivoLocal.js";
 
@@ -83,12 +85,15 @@ async function fontesEmbutidas() {
 }
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// Remove scripts e atributos de evento de HTML vindo de fora.
+// Limpa HTML vindo de fora (arquivos abertos, modelos e trechos importados ou do servidor):
+// tira scripts, atributos de evento, links "javascript:" (mesmo disfarçados) e tudo que possa rodar
+// código. Usa o DOMPurify, a biblioteca de referência para isso; mantém estilos, classes e data-*.
 function sanitizar(html) {
-  const corpo = new DOMParser().parseFromString(html, "text/html").body;
-  corpo.querySelectorAll("script,style,iframe,object,embed,link,meta").forEach((n) => n.remove());
-  corpo.querySelectorAll("*").forEach((n) => [...n.attributes].forEach((a) => { if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) n.removeAttribute(a.name); }));
-  return corpo.innerHTML;
+  return DOMPurify.sanitize(String(html || ""), {
+    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "frame", "object", "embed", "base", "link", "meta"],
+    FORBID_ATTR: ["formaction", "action", "srcdoc"],
+    ALLOW_DATA_ATTR: true,
+  });
 }
 
 const CSS_SUBSTITUTAS = cssSubstitutasTela();
@@ -565,7 +570,34 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
   const cssSecoes = `.ed-texto > [data-secao]:not(table) { margin-right: ${(-deltaSec).toFixed(2)}cm; }
 .ed-texto > table[data-secao][style*="width: 100%"], .ed-texto > table[data-secao][style*="width:100%"] { width: calc(100% + ${deltaSec.toFixed(2)}cm) !important; }`;
 
+  // Editor aberto em duas abas ou janelas: cada uma gravaria a sua lista por cima da outra.
+  // A janela aberta por último fica valendo; as outras param de gravar e mostram um aviso.
+  const [outraJanela, setOutraJanela] = useState(false);
+  const [recarga, setRecarga] = useState(0);
+  const idJanela = useRef(Math.random().toString(36).slice(2));
+  const canal = useRef(null);
   useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const c = new BroadcastChannel("editorTexto");
+    canal.current = c;
+    c.onmessage = (e) => { if (e.data?.tipo === "aberto" && e.data.id !== idJanela.current) setOutraJanela(true); };
+    c.postMessage({ tipo: "aberto", id: idJanela.current });
+    return () => c.close();
+  }, []);
+  function usarEstaJanela() {
+    const salvos = ler(CHAVE, null);
+    if (salvos?.length) {
+      setDocs(salvos);
+      if (!salvos.some((x) => x.id === atualId)) setAtualId(salvos[0].id);
+    }
+    setModelosEstado(M.lerModelos()); setTrechosEstado(M.lerTrechos());
+    setOutraJanela(false);
+    setRecarga((x) => x + 1);
+    canal.current?.postMessage({ tipo: "aberto", id: idJanela.current });
+  }
+
+  useEffect(() => {
+    if (outraJanela) return; // outra janela está gravando: esta não grava por cima
     if (!gravar(CHAVE, docs)) setMsg("Atenção: documento grande demais para ficar salvo no navegador (imagens ocupam muito espaço). Salve em Word (.docx) para não perder.");
   }, [docs]);
 
@@ -598,7 +630,7 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
     document.execCommand("styleWithCSS", false, false);
     document.execCommand("defaultParagraphSeparator", false, "p");
     medirPaginas();
-  }, [atualId]);
+  }, [atualId, recarga]);
 
   useEffect(() => {
     const atualizarEstado = () => {
@@ -1311,8 +1343,51 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
 
   // ----- modelos de peças com campos «…» e banco de trechos -----
 
-  function setModelos(l) { setModelosEstado(l); if (!M.gravarModelos(l)) setMsg("Não deu para guardar os modelos: o espaço do navegador acabou."); }
-  function setTrechos(l) { setTrechosEstado(l); if (!M.gravarTrechos(l)) setMsg("Não deu para guardar os trechos: o espaço do navegador acabou."); }
+  // Guardados no navegador e, quando o servidor tem banco de dados, também no servidor
+  // (não somem se o navegador apagar os dados do site e valem em todos os aparelhos).
+  const modelosRef = useRef(modelos); modelosRef.current = modelos;
+  const trechosRef = useRef(trechos); trechosRef.current = trechos;
+  function subir(tipo, dif, nome) {
+    if (!dif.salvar.length && !dif.apagar.length) return;
+    B.enviar(tipo, dif).then((r) => { if (r !== "ok" && r !== "local") setMsg(`${nome} guardados só neste navegador por enquanto: ${r}`); })
+      .catch(() => setMsg(`Sem internet: ${nome.toLowerCase()} guardados neste navegador; vão para o servidor na próxima vez que o editor abrir.`));
+  }
+  function setModelos(l) {
+    const novo = B.carimbar(modelosRef.current, l);
+    const dif = B.diferencas(modelosRef.current, novo);
+    setModelosEstado(novo); modelosRef.current = novo;
+    if (!M.gravarModelos(novo)) setMsg("Não deu para guardar os modelos neste navegador: o espaço acabou.");
+    subir("modelos", dif, "Modelos");
+  }
+  function setTrechos(l) {
+    const novo = B.carimbar(trechosRef.current, l);
+    const dif = B.diferencas(trechosRef.current, novo);
+    setTrechosEstado(novo); trechosRef.current = novo;
+    if (!M.gravarTrechos(novo)) setMsg("Não deu para guardar os trechos neste navegador: o espaço acabou.");
+    subir("trechos", dif, "Trechos");
+  }
+  // Ao abrir o editor: junta com o que está no servidor (o mais novo de cada item vale).
+  useEffect(() => {
+    // Pede ao navegador para não apagar sozinho os dados do site (documentos guardados aqui).
+    try { navigator.storage?.persist?.(); } catch { /* navegador sem suporte */ }
+    const limparModelo = (x) => ({ ...x, doc: Object.fromEntries(Object.entries(x.doc || {}).map(([k, v]) => [k, typeof v === "string" && /^(html|cabecalho|rodape|cabecalho1|rodape1)$/.test(k) ? sanitizar(v) : v])) });
+    const limparTrecho = (x) => ({ ...x, html: sanitizar(String(x.html || "")) });
+    for (const [tipo, ref, setE, grav, limpar] of [["modelos", modelosRef, setModelosEstado, M.gravarModelos, limparModelo], ["trechos", trechosRef, setTrechosEstado, M.gravarTrechos, limparTrecho]]) {
+      B.baixar(tipo).then((d) => {
+        if (!d) return;
+        const { lista, enviar } = B.juntar(ref.current, d, limpar);
+        ref.current = lista; setE(lista); grav(lista);
+        if (enviar.length) B.enviar(tipo, { salvar: enviar }).catch(() => {});
+      }).catch(() => {});
+    }
+    // Outra aba mudou modelos ou trechos: atualiza esta.
+    const aoMudar = (e) => {
+      if (e.key === M.CHAVE_MODELOS) { const l = M.lerModelos(); modelosRef.current = l; setModelosEstado(l); }
+      if (e.key === M.CHAVE_TRECHOS) { const l = M.lerTrechos(); trechosRef.current = l; setTrechosEstado(l); }
+    };
+    window.addEventListener("storage", aoMudar);
+    return () => window.removeEventListener("storage", aoMudar);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // O documento como está agora (o texto do editor pode estar mais novo que o salvo).
   const docAgora = () => ({ ...atual, html: htmlLimpo(), cabecalho: cab.current?.innerHTML ?? atual.cabecalho, rodape: rod.current?.innerHTML ?? atual.rodape });
@@ -3024,6 +3099,15 @@ export default function EditorTexto({ recebido, onEnviar } = {}) {
       {dialogo?.tipo === "bordas" && <DialogoBordasPagina inicial={atual.bordaPagina} aplicar={(v) => { setDialogo(null); mudarDoc({ bordaPagina: v }); }} fechar={() => setDialogo(null)} />}
       {dialogo?.tipo === "colunas" && <DialogoColunas inicial={pagina.colunas} aplicar={(v) => { setDialogo(null); mudarDoc({ pagina: { ...pagina, colunas: v } }); }} fechar={() => setDialogo(null)} />}
       {dialogo?.tipo === "numLinhas" && <DialogoNumerosLinha inicial={atual.numLinhas} aplicar={(v) => { setDialogo(null); mudarDoc({ numLinhas: v }); }} fechar={() => setDialogo(null)} />}
+      {outraJanela && (
+        <div role="alertdialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(30,30,30,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ background: "#fff", borderRadius: 10, padding: "20px 22px", maxWidth: 420, fontFamily: FONTE_UI, fontSize: 14, lineHeight: 1.5, boxShadow: "0 8px 30px rgba(0,0,0,0.3)" }}>
+            <strong style={{ fontSize: 16 }}>O editor foi aberto em outra aba ou janela</strong>
+            <p style={{ margin: "8px 0 14px" }}>Para uma não gravar por cima da outra, esta parou de salvar. Continue na outra janela ou traga o editor para cá (os documentos serão recarregados como estão salvos).</p>
+            <button onClick={usarEstaJanela} style={{ background: "#9a6e1e", color: "#fff", border: 0, borderRadius: 6, padding: "8px 14px", cursor: "pointer", fontSize: 14 }}>Usar esta janela</button>
+          </div>
+        </div>
+      )}
       {dialogo?.tipo === "modelos" && <M.DialogoModelos modelos={modelos} setModelos={setModelos} criar={criarDeModelo} fechar={() => setDialogo(null)} sanitizar={sanitizar} avisar={setMsg} />}
       {dialogo?.tipo === "salvarModelo" && <M.DialogoSalvarModelo doc={dialogo.doc} modelos={modelos} salvar={salvarComoModelo} fechar={() => setDialogo(null)} />}
       {dialogo?.tipo === "campo" && <M.DialogoCampo usados={dialogo.usados} inserir={inserirCampo} fechar={() => { setDialogo(null); voltarSelecao(); }} />}

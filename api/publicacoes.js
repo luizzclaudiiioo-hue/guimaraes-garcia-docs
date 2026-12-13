@@ -6,6 +6,8 @@ const DJEN_URL = 'https://comunicaapi.pje.jus.br/api/v1/comunicacao';
 // "count" preenchido e "items" vazio, sem erro. Por isso, 50 por página.
 const ITENS_POR_PAGINA = 50;
 const MAX_PAGINAS = 20; // até 1.000 publicações por busca
+// A função tem 60 s (vercel.json): para de buscar páginas aos 45 s e avisa que a lista veio cortada.
+const TEMPO_MAX_MS = 45000;
 
 const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
@@ -56,7 +58,11 @@ export default async function handler(req, res) {
     const porId = new Map();
     let recebidos = 0;
     let total = 0;
+    let temContagem = false;
+    let cortada = false;
+    const comeco = Date.now();
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+      if (pagina > 1 && Date.now() - comeco > TEMPO_MAX_MS) { cortada = true; break; }
       const params = new URLSearchParams({
         numeroOab: oab,
         ufOab: uf,
@@ -67,7 +73,7 @@ export default async function handler(req, res) {
       });
       const resp = await fetch(`${DJEN_URL}?${params}`, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(Math.max(5000, Math.min(20000, TEMPO_MAX_MS + 10000 - (Date.now() - comeco)))),
       });
       const corpo = await resp.text().catch(() => '');
       if (!resp.ok) {
@@ -83,6 +89,8 @@ export default async function handler(req, res) {
         });
       }
       const lote = Array.isArray(data.items) ? data.items : [];
+      // "count" pode faltar: aí só para quando uma página vier incompleta.
+      temContagem = Number(data.count) > 0;
       total = Number(data.count) || 0;
       recebidos += lote.length;
       // A mesma publicação pode vir em duas páginas: fica uma só, pelo id.
@@ -91,14 +99,15 @@ export default async function handler(req, res) {
         if (id == null) continue;
         porId.set(String(id), p);
       }
-      if (lote.length < ITENS_POR_PAGINA || recebidos >= total) break;
+      if (lote.length < ITENS_POR_PAGINA || (temContagem && recebidos >= total)) break;
+      if (pagina === MAX_PAGINAS) cortada = true; // ainda havia páginas
     }
 
     const publicacoes = [...porId.values()].map(converter);
     publicacoes.sort((a, b) => String(b.data).localeCompare(String(a.data)));
 
     // "total" é o que o DJEN diz ter; "incompleto" avisa quando o app trouxe menos.
-    const incompleto = total > recebidos;
+    const incompleto = total > recebidos || cortada;
     return res.status(200).json({ total: Math.max(total, publicacoes.length), incompleto, publicacoes });
   } catch (error) {
     const tempo = error?.name === 'TimeoutError' || error?.name === 'AbortError';
