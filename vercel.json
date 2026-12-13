@@ -12,6 +12,9 @@
     },
     "api/corrigir.js": {
       "maxDuration": 60
+    },
+    "api/publicacoes.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [

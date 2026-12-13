@@ -51,7 +51,7 @@ test("grava e lê de volta", async () => {
   assert.equal(lido.prazoPadrao, 15);
   assert.equal(lido.feriados, "25/01/2027");
   assert.deepEqual(lido.prazos, { 7: { dias: 10, dobro: true } });
-  assert.deepEqual(comandos, ["GET", "SET", "GET"]);
+  assert.deepEqual(comandos, ["GET", "GET", "SET", "GET"]);
 });
 
 test("limpa dados estranhos antes de gravar", () => {
@@ -61,6 +61,19 @@ test("limpa dados estranhos antes de gravar", () => {
   assert.deepEqual(d.prazos, { a: { dias: 0, corridos: true }, e: { dias: 5, corridos: true, semSuspensao: true, peca: "cpp-apelacao" }, f: { dias: 5 } });
   assert.equal("extra" in d, false);
   assert.equal(limpar(null).prazoPadrao, 5);
+});
+
+test("um aparelho não apaga o que outro gravou", async () => {
+  configurar();
+  await chamar("PATCH", { prazos: { 1: { dias: 10 } } });          // celular
+  await chamar("PATCH", { prazos: { 2: { dias: 5, corridos: false } } }); // computador, com a lista antiga
+  assert.deepEqual((await chamar("GET")).data.dados.prazos, { 1: { dias: 10 }, 2: { dias: 5, corridos: false } });
+  await chamar("PATCH", { prazos: { 1: null } });
+  assert.deepEqual((await chamar("GET")).data.dados.prazos, { 2: { dias: 5, corridos: false } });
+  await chamar("PATCH", { feriados: "25/01/2027" });
+  const d = (await chamar("GET")).data.dados;
+  assert.equal(d.feriados, "25/01/2027");
+  assert.equal(d.prazoPadrao, 5);
 });
 
 test("outro método: 405", async () => {

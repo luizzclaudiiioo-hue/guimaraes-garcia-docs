@@ -75,7 +75,8 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
   const naoLidas = lista ? lista.filter((p) => !lidas[p.id] && !p.cancelada).length : 0;
   const visiveis = comPrazo.filter(({ p }) => !soNaoLidas || !lidas[p.id])
     .sort((a, b) => (porVencimento ? (a.pz.vencimento ? a.pz.vencimento.getTime() : Infinity) - (b.pz.vencimento ? b.pz.vencimento.getTime() : Infinity) : 0));
-  const urgentes = comPrazo.filter(({ p, pz }) => !lidas[p.id] && pz.vencimento && pz.falta >= 0 && pz.falta <= 3).length;
+  // Conta também as já lidas: ler a publicação não cumpre o prazo.
+  const urgentes = comPrazo.filter(({ pz }) => pz.vencimento && pz.falta >= 0 && pz.falta <= 3).length;
   const podeBuscar = oab.trim() && uf.trim().length === 2 && inicio && fim && !carregando;
 
   return (
@@ -99,9 +100,11 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
       {verFeriados && (
         <div ref={feriadosRef} style={{ fontFamily: "sans-serif", fontSize: 12, color: "#555", margin: "-6px 0 16px", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 12px", lineHeight: 1.5 }}>
           Já contam sozinhos: fins de semana, feriados nacionais, Carnaval, Sexta-feira Santa, Corpus Christi e a suspensão de 20/12 a 20/01 (CPC, art. 220).
-          Acrescente feriados municipais e estaduais e dias de suspensão do tribunal, uma data por linha (dd/mm/aaaa):
+          {" "}<strong>Carnaval e Corpus Christi não são feriado nacional por lei:</strong> se o seu tribunal teve expediente num desses dias, escreva a data com um + na frente (ex.: +04/06/2026) para ela voltar a contar.
+          {" "}Acrescente feriados municipais e estaduais e dias de suspensão do tribunal, uma data por linha (dd/mm/aaaa):
           <textarea value={feriadosTexto} onChange={(e) => setFeriadosTexto(e.target.value)} placeholder={"25/01/2027 (aniversário de São Paulo)\n09/07/2027 (Revolução Constitucionalista)"}
             className="pz-in" style={{ ...sInput, minHeight: 90, marginTop: 8, fontSize: 14 }} />
+          {extras.invalidas?.length > 0 && <div style={{ color: "#8a3a1a", marginTop: 6 }}>⚠️ Data que não existe, ignorada: {extras.invalidas.join(", ")}. Confira o dia e o mês.</div>}
         </div>
       )}
       <Agenda comPrazo={comPrazo} lidas={lidas} carregando={carregando} temBusca={!!lista} onIrPara={onIrPara} />
@@ -134,7 +137,7 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
       {lista && (
         <div className="pub-lista">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "24px 0 12px", fontFamily: "sans-serif", fontSize: 13, color: "#555555" }}>
-            <span>{incompleto ? `${lista.length} de ${totalDjen}` : lista.length} publicação(ões) · <strong style={{ color: GOLD }}>{naoLidas} não lida(s)</strong>{urgentes > 0 && <> · <strong style={{ color: "#8a3a1a" }}>⏰ {urgentes} vencendo em até 3 dias úteis</strong></>}</span>
+            <span>{incompleto && totalDjen > lista.length ? `${lista.length} de ${totalDjen}` : lista.length} publicação(ões) · <strong style={{ color: GOLD }}>{naoLidas} não lida(s)</strong>{urgentes > 0 && <> · <strong style={{ color: "#8a3a1a" }}>⏰ {urgentes} vencendo em até 3 dias úteis</strong></>}</span>
             <span style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <label style={{ cursor: "pointer" }}>
                 <input type="checkbox" checked={porVencimento} onChange={(e) => { setPorVencimento(e.target.checked); gravar("pub_por_vencimento", e.target.checked); }} /> Ordenar por vencimento
@@ -148,7 +151,9 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
             <p style={{ fontFamily: "sans-serif", fontSize: 13, color: "#8a3a1a", background: "rgba(138,58,26,0.08)", borderRadius: 8, padding: "8px 12px", margin: "0 0 12px" }}>
               {lista.length === 0
                 ? <>⚠️ O DJEN informa {totalDjen} publicação(ões) neste período, mas não devolveu a lista. Tente de novo em alguns minutos ou confira no site comunica.pje.jus.br.</>
-                : <>⚠️ O DJEN tem {totalDjen} publicações neste período, mas só {lista.length} vieram nesta busca. Reduza o período (por exemplo, um mês de cada vez) para ver todas.</>}
+                : totalDjen > lista.length
+                  ? <>⚠️ O DJEN tem {totalDjen} publicações neste período, mas só {lista.length} vieram nesta busca. Reduza o período (por exemplo, um mês de cada vez) para ver todas.</>
+                  : <>⚠️ A busca parou antes de trazer todas as publicações (são muitas ou o DJEN está lento). Reduza o período (por exemplo, um mês de cada vez) para ver todas.</>}
             </p>
           )}
           {lista.length > 0 && (
@@ -172,7 +177,7 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
                   <span><strong style={{ color: GOLD }}>{dataBR(p.data)}</strong> · {p.tribunal} · {p.tipo}</span>
                   <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     {p.cancelada && <span style={{ color: "#8a3a1a", background: "rgba(138,58,26,0.12)", borderRadius: 10, padding: "1px 8px", fontWeight: "bold" }} title={p.motivoCancelamento || undefined}>CANCELADA</span>}
-                    {sit && !lida && <span style={{ color: sit.cor, background: sit.fundo, borderRadius: 10, padding: "1px 8px", fontWeight: "bold" }}>⏰ {sit.texto}</span>}
+                    {sit && <span style={{ color: sit.cor, background: sit.fundo, borderRadius: 10, padding: "1px 8px", fontWeight: "bold" }}>⏰ {sit.texto}</span>}
                     {!lida && !p.cancelada && <span style={{ color: GOLD, fontWeight: "bold" }}>● NOVA</span>}
                   </span>
                 </div>
@@ -197,16 +202,25 @@ export default function Publicacoes({ modo = "publicacoes", onAbrirCalculadora, 
                   {pecaPorId(prazos[p.id]?.peca) && <div style={{ color: "#555", fontSize: 11, margin: "-4px 0 6px" }}>{pecaPorId(prazos[p.id].peca).artigo}{pecaPorId(prazos[p.id].peca).obs ? ` · ${pecaPorId(prazos[p.id].peca).obs}` : ""}</div>}
                   <div style={{ display: "flex", gap: "6px 14px", flexWrap: "wrap", alignItems: "center" }}>
                     <span style={{ whiteSpace: "nowrap" }}>⏱ Prazo: <input type="number" inputMode="numeric" min={0} max={120} value={pz.diasBase ?? 0} onChange={(e) => mudarPrazo(p.id, "dias", Math.min(120, Math.max(0, Number(e.target.value) || 0)))} className="pz-in" style={sMiniInput} aria-label="Dias de prazo (0 = sem prazo)" /> dias{" "}
-                      <select value={prazos[p.id]?.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} className="pz-in" style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
+                      <select value={pz.corridos ? "corridos" : "uteis"} onChange={(e) => mudarPrazo(p.id, "corridos", e.target.value === "corridos")} className="pz-in" style={{ ...sMiniInput, width: "auto" }} aria-label="Tipo de contagem">
                         <option value="uteis">úteis</option><option value="corridos">corridos</option>
                       </select></span>
                     {pz.origem !== "escolhido" && pz.diasBase > 0 && <span style={{ color: "#777" }}>({pz.origem === "texto" ? "lido no texto" : "padrão"})</span>}
                     <label style={{ cursor: "pointer" }}><input type="checkbox" checked={!!prazos[p.id]?.dobro} onChange={(e) => mudarPrazo(p.id, "dobro", e.target.checked)} /> em dobro</label>
-                    {prazos[p.id]?.corridos && <label style={{ cursor: "pointer" }} title="Réu preso, Lei Maria da Penha ou medida urgente: não para de 20/12 a 20/01 (CPP, art. 798-A)"><input type="checkbox" checked={!!prazos[p.id]?.semSuspensao} onChange={(e) => mudarPrazo(p.id, "semSuspensao", e.target.checked)} /> réu preso / urgente</label>}
+                    {pz.corridos && <label style={{ cursor: "pointer" }} title="Réu preso, Lei Maria da Penha ou medida urgente: não para de 20/12 a 20/01 (CPP, art. 798-A)"><input type="checkbox" checked={!!prazos[p.id]?.semSuspensao} onChange={(e) => mudarPrazo(p.id, "semSuspensao", e.target.checked)} /> réu preso / urgente</label>}
                     {pz.origem === "escolhido" && pz.original !== pz.diasBase && (
                       <button onClick={() => mudarPrazo(p.id, "dias", undefined)} style={{ ...sLink, padding: 0, fontSize: 12 }}>voltar para {pz.original} ({pz.origemOriginal})</button>
                     )}
                   </div>
+                  {pz.lido?.horas && pz.origem !== "escolhido" && (
+                    <div style={{ marginTop: 6, color: "#8a3a1a", fontWeight: "bold" }}>⚠️ Prazo em horas ({pz.lido.horas} h): contado como {pz.lido.dias} dia(s). Prazo em horas conta minuto a minuto (Código Civil, art. 132, § 4º): confira a hora da intimação.</div>
+                  )}
+                  {pz.corridosAuto && (
+                    <div style={{ marginTop: 6, color: "#6a4a10" }}>Matéria penal ({[p.classe, p.orgao].filter(Boolean).join(" · ")}): contado em dias corridos (CPP, art. 798). Se for prazo cível, troque para "úteis".</div>
+                  )}
+                  {pz.origem === "texto" && pz.lido?.trecho && (
+                    <div style={{ marginTop: 6, color: "#555", fontSize: 11 }}>Lido no texto: “{pz.lido.trecho}”{pz.lido.outros?.length ? <strong style={{ color: "#8a3a1a" }}> · O texto fala também em {pz.lido.outros.join(", ")}: confira qual é o seu.</strong> : null}</div>
+                  )}
                   {pz.vencimento
                     ? <>
                         <div style={{ marginTop: 6 }}><strong style={{ color: sit.cor, fontSize: 13 }}>Vence {dataComDia(pz.vencimento)}</strong></div>

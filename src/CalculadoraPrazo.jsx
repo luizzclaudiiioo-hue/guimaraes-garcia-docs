@@ -90,6 +90,7 @@ export default function CalculadoraPrazo({ valor, onChange, extras, aberta, onAl
             <div style={{ fontSize: 12, color: "#6a4a10", background: "rgba(230,160,40,0.16)", borderRadius: 8, padding: "8px 10px", marginTop: 8, lineHeight: 1.45 }}>
               {r.pulados.length ? <>Não contou: {r.pulados.join("; ")}.</> : <>Nenhum feriado ou suspensão no caminho (só fins de semana{corridos ? ", que contam em dias corridos" : ""}).</>}
               {" "}{extras.size ? `${extras.size} feriado(s) local(is) cadastrado(s).` : "Nenhum feriado local cadastrado."}{" "}
+              {r.pulados.some((x) => x.includes("confira")) ? "Carnaval e Corpus Christi não são feriado nacional por lei: se o tribunal trabalhou, marque a data com + nos feriados locais. " : ""}
               <button onClick={onFeriados} style={{ background: "none", border: "none", padding: 0, color: GOLD, textDecoration: "underline", cursor: "pointer", fontSize: 12 }}>Feriados locais</button>
             </div>
           </div>
