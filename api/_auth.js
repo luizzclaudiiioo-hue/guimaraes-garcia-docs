@@ -40,21 +40,23 @@ export function criarSessao(res) {
 }
 
 export function sessaoValida(req) {
-  const cookies = String(req.headers.cookie || '').split(';').map((c) => c.trim());
-  const token = cookies.find((c) => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
-  if (!token) return false;
-  const [expira, assinatura] = token.split('.');
-  if (!expira || !assinatura || Number(expira) < Date.now() / 1000) return false;
-  try {
-    return iguais(assinatura, assinar(expira));
-  } catch {
-    return false;
-  }
+  // O navegador pode mandar mais de um cookie "sessao" (um antigo e um novo): vale se algum for válido.
+  const tokens = String(req.headers.cookie || '').split(';').map((c) => c.trim())
+    .filter((c) => c.startsWith(COOKIE + '=')).map((c) => c.slice(COOKIE.length + 1));
+  return tokens.some((token) => {
+    const [expira, assinatura] = token.split('.');
+    if (!expira || !assinatura || Number(expira) < Date.now() / 1000) return false;
+    try {
+      return iguais(assinatura, assinar(expira));
+    } catch {
+      return false;
+    }
+  });
 }
 
 // Responde 401 e devolve false quando não há sessão válida.
 export function exigirSessao(req, res) {
   if (sessaoValida(req)) return true;
-  res.status(401).json({ error: 'Sessão expirada. Recarregue a página e entre novamente.' });
+  res.status(401).json({ error: 'Sua sessão expirou. Digite a senha de novo para continuar.' });
   return false;
 }
