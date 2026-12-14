@@ -243,9 +243,24 @@ export default function App() {
   const [kitDocs, setKitDocs] = useState([]);
   const [progressoKit, setProgressoKit] = useState("");
 
+  // Sessão vencida no meio do uso: pede a senha numa janela por cima, sem fechar o que está aberto.
+  const [expirada, setExpirada] = useState(false);
+
   // Mantém o acesso ao recarregar a página enquanto a sessão (cookie) for válida
   useEffect(() => {
     fetch("/api/login").then((r) => r.ok && setAutenticado(true)).catch(() => {});
+  }, []);
+
+  // Qualquer rota /api (menos o login) que responder 401 abre a janela de senha.
+  useEffect(() => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const res = await original(...args);
+      const url = String(args[0]?.url ?? args[0] ?? "");
+      if (res.status === 401 && /(^|\/)api\//.test(url) && !/api\/login/.test(url)) setExpirada(true);
+      return res;
+    };
+    return () => { window.fetch = original; };
   }, []);
 
   async function verificarSenha() {
@@ -257,10 +272,15 @@ export default function App() {
       });
       if (res.status === 429) throw new Error("Muitas tentativas erradas. Aguarde uma hora e tente de novo.");
       if (!res.ok) throw new Error();
+      // Confere se o navegador guardou o acesso (cookie). Sem isso, todas as funções dariam "sessão expirada".
+      const conferido = await fetch("/api/login").catch(() => null);
+      if (!conferido?.ok) throw new Error("Senha certa, mas o navegador não guardou o acesso. Permita cookies para este site (ou saia da janela anônima) e tente de novo.");
       setAutenticado(true);
+      setExpirada(false);
       setErroSenha(false);
+      setSenha("");
     } catch (e) {
-      setErroSenha(e?.message?.startsWith("Muitas") ? e.message : true);
+      setErroSenha(/^(Muitas|Senha certa)/.test(e?.message || "") ? e.message : true);
       setSenha("");
     }
   }
@@ -739,6 +759,17 @@ export default function App() {
       </main>
     </div>
     </div>
+    {expirada && (
+      <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 1000 }}>
+        <div style={{ background: "#f4f6f4", borderRadius: 12, padding: 24, width: "100%", maxWidth: 360, fontFamily: "'DM Sans', sans-serif", boxShadow: "0 8px 30px rgba(0,0,0,0.25)" }}>
+          <p style={{ margin: "0 0 4px", fontSize: 16, fontWeight: 600, color: "#1a1a1a" }}>Sua sessão expirou</p>
+          <p style={{ margin: "0 0 14px", fontSize: 13, color: "#555" }}>O acesso vale 12 horas. Digite a senha para continuar; o que está aberto não se perde.</p>
+          <input type="password" autoFocus value={senha} onChange={(e) => { setSenha(e.target.value); setErroSenha(false); }} onKeyDown={(e) => e.key === "Enter" && verificarSenha()} placeholder="Digite sua senha" style={{ width: "100%", boxSizing: "border-box", padding: "12px 14px", borderRadius: 8, border: erroSenha ? "1px solid #c0392b" : "1px solid rgba(130,90,20,0.3)", fontSize: 14, outline: "none" }} />
+          {erroSenha && <p style={{ color: "#c0392b", fontSize: 12, margin: "6px 0 0" }}>{typeof erroSenha === "string" ? erroSenha : "Senha incorreta. Tente novamente."}</p>}
+          <button onClick={verificarSenha} style={{ width: "100%", marginTop: 12, padding: 12, borderRadius: 8, border: "1px solid rgba(130,90,20,0.4)", background: "rgba(130,90,20,0.15)", color: "#9a6e1e", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Entrar</button>
+        </div>
+      </div>
+    )}
     </DadosProvider>
   );
 }
