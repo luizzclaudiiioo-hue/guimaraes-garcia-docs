@@ -149,13 +149,15 @@ export function desenharSlide(canvas, slide, op) {
   const inicioFaixa = H - alturaFaixa;
 
   // Cabeçalho: logo, número e filete.
-  desenharLogo(ctx, op.nomeLogo || "Luiz Claudio Guimarães R. Matos", W / 2, topo + 34, 54);
+  const alturaLogo = op.alturaLogo || 54;
+  const regua = topo + 34 + alturaLogo + 34;
+  desenharLogo(ctx, op.nomeLogo || "Luiz Claudio Guimarães R. Matos", W / 2, topo + 34, alturaLogo);
   if (op.total > 1) {
     ctx.fillStyle = CORES.marrom; ctx.font = `400 23px ${SANS}`; ctx.textAlign = "right";
-    ctx.fillText(`${op.numero}/${op.total}`, 990, topo + 70);
+    ctx.fillText(`${op.numero}/${op.total}`, 990, topo + 34 + alturaLogo / 2 + 8);
     ctx.textAlign = "left";
   }
-  ctx.fillStyle = CORES.ouro; ctx.fillRect(90, topo + 122, 900, 4);
+  ctx.fillStyle = CORES.ouro; ctx.fillRect(90, regua, 900, 4);
 
   // Faixa de baixo.
   ctx.fillStyle = CORES.faixa; ctx.fillRect(0, inicioFaixa, W, alturaFaixa);
@@ -165,7 +167,7 @@ export function desenharSlide(canvas, slide, op) {
   ctx.textAlign = "left";
 
   // Conteúdo: o tamanho das letras diminui até tudo caber entre o filete e a faixa.
-  const areaTopo = topo + 126 + 50, areaFim = inicioFaixa - 50;
+  const areaTopo = regua + 4 + 50, areaFim = inicioFaixa - 50;
   const disponivel = areaFim - areaTopo;
   const chamada = String(slide.chamada || "").trim().toUpperCase();
   const titulo = String(slide.titulo || "").trim();
