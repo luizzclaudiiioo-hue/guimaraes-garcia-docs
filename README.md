@@ -236,3 +236,20 @@ revisão em `src/textoTabelas.js`, `src/textoEstilos.js` e `src/textoRevisao.js`
 - **Inserir › Campo** põe um campo «…» no texto; **Inserir › Preencher Campos** preenche os campos do documento aberto.
 - **Inserir › Trechos** abre o banco de jurisprudência, artigos de lei e teses, com busca e categorias. O trecho entra no cursor como citação recuada (estilo Citação) com a fonte no fim, ou como parágrafo normal. **Inserir › Salvar Trecho** guarda o trecho selecionado.
 - Modelos e trechos ficam só no navegador (localStorage), nunca no servidor. Exportar e Importar (.json) levam tudo para outro computador. Vêm de exemplo três modelos (procuração, juntada, substabelecimento) e alguns artigos de lei; jurisprudência cada escritório cadastra a sua.
+
+## Reels
+
+Aba **Reels** (menu Mais): imagens no modelo do escritório (logo com o nome, número da
+imagem, chamada, título, texto com destaques e faixa com nome e OAB), em 1080 × 1920
+(Reels/Stories), 1080 × 1350 (feed) ou 1080 × 1080. Três jeitos de começar:
+
+- **Tema**: a IA escreve as imagens, a legenda e as hashtags, e lista o que conferir
+  antes de publicar (leis, prazos, valores citados).
+- **Roteiro pronto**: a IA só divide o roteiro colado em imagens, sem acrescentar conteúdo.
+- **Manual**: sem IA.
+
+O texto fica editável (`**palavra**` destaca em verde e negrito), com prévia ao lado, e pode
+voltar à IA com um pedido de correção. As imagens só são geradas ao aprovar, no próprio
+navegador (`src/reelsDesenho.js`), e baixadas em PNG ou .zip. A IA é chamada por
+`api/reels.js`; a tela mostra o custo de cada pedido. Nome do logo, rodapé e formato ficam
+guardados no navegador (Aparência das imagens).

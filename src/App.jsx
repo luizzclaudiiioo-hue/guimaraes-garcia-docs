@@ -23,6 +23,7 @@ function carregarAba(importar) {
 const Publicacoes = carregarAba(() => import("./Publicacoes.jsx"));
 const Conversor = carregarAba(() => import("./Conversor.jsx"));
 const EditorTexto = carregarAba(() => import("./EditorTexto.jsx"));
+const Reels = carregarAba(() => import("./Reels.jsx"));
 const carregandoAba = <div style={{ textAlign: "center", padding: 40, color: "#666" }}>Carregando…</div>;
 
 const EXTRACTION_PROMPT = `Você é um assistente jurídico. Extraia os dados do cliente a partir do texto abaixo, que foi enviado via WhatsApp em resposta a um script de coleta de dados para elaboração de documentos jurídicos.
@@ -117,7 +118,7 @@ function SecTitle({ children }) {
   );
 }
 
-const TITULOS = { prazos: "⏱ Prazos", publicacoes: "📰 Publicações", documentos: "📄 Documentos", conversor: "🔄 Conversor de arquivos" };
+const TITULOS = { prazos: "⏱ Prazos", publicacoes: "📰 Publicações", documentos: "📄 Documentos", conversor: "🔄 Conversor de arquivos", reels: "🎬 Reels" };
 
 const MENU = [
   { id: "inicio", icone: "🏠", nome: "Início" },
@@ -128,6 +129,7 @@ const MENU = [
   { id: "documentos", icone: "📄", nome: "Documentos" },
   { id: "texto", icone: "📝", nome: "Texto" },
   { id: "conversor", icone: "🔄", nome: "Conversor de arquivos" },
+  { id: "reels", icone: "🎬", nome: "Reels" },
 ];
 // No celular: quatro botões e "Mais" com o resto.
 const BARRA = ["inicio", "prazos", "publicacoes", "documentos"];
@@ -203,7 +205,7 @@ function Navegacao({ aba, irPara }) {
           <button key={id} className={ativo(id) ? "on" : ""} onClick={() => ir(id)}>
             <span className="ic">{m.icone}</span>{m.nome}{badge[id] > 0 && <span className="lay-badge">{badge[id]}</span>}
           </button>); })}
-        <button className={["kit", "texto", "conversor"].includes(aba) || mais ? "on" : ""} onClick={() => setMais(!mais)}><span className="ic">☰</span>Mais</button>
+        <button className={["kit", "texto", "conversor", "reels"].includes(aba) || mais ? "on" : ""} onClick={() => setMais(!mais)}><span className="ic">☰</span>Mais</button>
       </nav>
       {mais && (
         <div className="lay-mais">
@@ -501,6 +503,12 @@ export default function App() {
         {abertas.includes("conversor") && (
           <div hidden={aba !== "conversor"} style={{ background: "rgba(255,255,255,0.5)", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 16, padding: "24px 20px", backdropFilter: "blur(10px)", boxShadow: "0 2px 20px rgba(0,0,0,0.08)" }}>
             <Suspense fallback={carregandoAba}><Conversor modoInicial={conversorModo} pedido={pedidoConversor} onAbrirNoEditor={(f) => enviarPara([f], "texto")} /></Suspense>
+          </div>
+        )}
+
+        {abertas.includes("reels") && (
+          <div hidden={aba !== "reels"}>
+            <Suspense fallback={carregandoAba}><Reels /></Suspense>
           </div>
         )}
 

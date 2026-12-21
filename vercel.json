@@ -15,6 +15,9 @@
     },
     "api/publicacoes.js": {
       "maxDuration": 60
+    },
+    "api/reels.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
