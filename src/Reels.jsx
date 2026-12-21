@@ -11,7 +11,7 @@ const CHAVE_CONFIG = "reels_config";
 const CONFIG_PADRAO = {
   formato: "reels",
   nomeLogo: "Luiz Claudio Guimarães R. Matos",
-  rodapeNome: "Luiz Claudio Guimarães Rehem de Matos",
+  rodapeNome: "Luiz Claudio Guimarães R. Matos",
   rodapeOab: "OAB/SP nº 500.731",
   arraste: true,
   rodape: "compacto",
