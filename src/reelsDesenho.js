@@ -145,9 +145,9 @@ export function desenharSlide(canvas, slide, op) {
   // No Reels, o topo e o rodapé ficam sob os botões do Instagram: o conteúdo desce e sobe.
   const reels = op.formato === "reels";
   const topo = reels ? 170 : 0;
-  // Rodapé: "normal" (duas linhas), "menor" (duas linhas, letras menores) ou "compacto" (uma linha).
+  // Rodapé: "compacto" (uma linha, o padrão), "menor" ou "normal" (duas linhas).
   const RODAPES = { normal: { h: 140, nome: 27, oab: 23 }, menor: { h: 100, nome: 23, oab: 19 }, compacto: { h: 72, nome: 21, oab: 21 } };
-  const rod = RODAPES[op.rodape] || RODAPES.normal;
+  const rod = RODAPES[op.rodape] || RODAPES.compacto;
   const alturaFaixa = rod.h + (reels ? 240 : 0);
   const inicioFaixa = H - alturaFaixa;
 
@@ -165,7 +165,7 @@ export function desenharSlide(canvas, slide, op) {
   // Faixa de baixo.
   ctx.fillStyle = CORES.faixa; ctx.fillRect(0, inicioFaixa, W, alturaFaixa);
   ctx.textAlign = "center";
-  if (op.rodape === "compacto") {
+  if (rod === RODAPES.compacto) {
     // Nome e OAB na mesma linha, separados por um ponto.
     const partes = [[op.rodapeNome, `700 ${rod.nome}px ${SANS}`, CORES.verde], [op.rodapeNome && op.rodapeOab ? "  ·  " : "", `400 ${rod.oab}px ${SANS}`, CORES.ouro], [op.rodapeOab, `400 ${rod.oab}px ${SANS}`, CORES.marrom]].filter((p) => p[0]);
     const larg = partes.map(([t, f]) => { ctx.font = f; return ctx.measureText(t).width; });

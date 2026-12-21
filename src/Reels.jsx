@@ -14,6 +14,7 @@ const CONFIG_PADRAO = {
   rodapeNome: "Luiz Claudio Guimarães Rehem de Matos",
   rodapeOab: "OAB/SP nº 500.731",
   arraste: true,
+  rodape: "compacto",
 };
 // Preço do modelo usado em api/reels.js (Claude Opus 5.5): US$ 4 por milhão de tokens de
 // entrada e US$ 20 por milhão de saída. Câmbio só para dar uma ideia em reais.
@@ -156,6 +157,14 @@ export default function Reels() {
               </select>
             </div>
             <div><label style={sLabel}>Nome no logo</label><input value={config.nomeLogo} onChange={(e) => setConfig("nomeLogo", e.target.value)} style={sInput} /></div>
+            <div>
+              <label style={sLabel}>Rodapé</label>
+              <select value={config.rodape} onChange={(e) => setConfig("rodape", e.target.value)} style={sInput}>
+                <option value="compacto">Compacto (uma linha)</option>
+                <option value="menor">Menor (duas linhas)</option>
+                <option value="normal">Grande (duas linhas)</option>
+              </select>
+            </div>
             <div><label style={sLabel}>Nome no rodapé</label><input value={config.rodapeNome} onChange={(e) => setConfig("rodapeNome", e.target.value)} style={sInput} /></div>
             <div><label style={sLabel}>OAB no rodapé</label><input value={config.rodapeOab} onChange={(e) => setConfig("rodapeOab", e.target.value)} style={sInput} /></div>
             <label style={{ fontSize: 13, color: "#444", display: "flex", alignItems: "center", gap: 8 }}>
