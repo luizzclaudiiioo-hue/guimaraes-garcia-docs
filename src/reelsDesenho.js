@@ -145,11 +145,14 @@ export function desenharSlide(canvas, slide, op) {
   // No Reels, o topo e o rodapé ficam sob os botões do Instagram: o conteúdo desce e sobe.
   const reels = op.formato === "reels";
   const topo = reels ? 170 : 0;
-  const alturaFaixa = reels ? 380 : 140;
+  // Rodapé: "normal" (duas linhas), "menor" (duas linhas, letras menores) ou "compacto" (uma linha).
+  const RODAPES = { normal: { h: 140, nome: 27, oab: 23 }, menor: { h: 100, nome: 23, oab: 19 }, compacto: { h: 72, nome: 21, oab: 21 } };
+  const rod = RODAPES[op.rodape] || RODAPES.normal;
+  const alturaFaixa = rod.h + (reels ? 240 : 0);
   const inicioFaixa = H - alturaFaixa;
 
   // Cabeçalho: logo, número e filete.
-  const alturaLogo = op.alturaLogo || 54;
+  const alturaLogo = op.alturaLogo || 140;
   const regua = topo + 34 + alturaLogo + 34;
   desenharLogo(ctx, op.nomeLogo || "Luiz Claudio Guimarães R. Matos", W / 2, topo + 34, alturaLogo);
   if (op.total > 1) {
@@ -162,8 +165,18 @@ export function desenharSlide(canvas, slide, op) {
   // Faixa de baixo.
   ctx.fillStyle = CORES.faixa; ctx.fillRect(0, inicioFaixa, W, alturaFaixa);
   ctx.textAlign = "center";
-  if (op.rodapeNome) { ctx.fillStyle = CORES.verde; ctx.font = `700 27px ${SANS}`; ctx.fillText(op.rodapeNome, W / 2, inicioFaixa + 62); }
-  if (op.rodapeOab) { ctx.fillStyle = CORES.marrom; ctx.font = `400 23px ${SANS}`; ctx.fillText(op.rodapeOab, W / 2, inicioFaixa + 100); }
+  if (op.rodape === "compacto") {
+    // Nome e OAB na mesma linha, separados por um ponto.
+    const partes = [[op.rodapeNome, `700 ${rod.nome}px ${SANS}`, CORES.verde], [op.rodapeNome && op.rodapeOab ? "  ·  " : "", `400 ${rod.oab}px ${SANS}`, CORES.ouro], [op.rodapeOab, `400 ${rod.oab}px ${SANS}`, CORES.marrom]].filter((p) => p[0]);
+    const larg = partes.map(([t, f]) => { ctx.font = f; return ctx.measureText(t).width; });
+    let x = W / 2 - larg.reduce((a, b) => a + b, 0) / 2;
+    ctx.textAlign = "left";
+    partes.forEach(([t, f, cor], k) => { ctx.font = f; ctx.fillStyle = cor; ctx.fillText(t, x, inicioFaixa + rod.h / 2 + rod.nome * 0.35); x += larg[k]; });
+  } else {
+    const y1 = inicioFaixa + rod.h / 2 - rod.oab * 0.45, y2 = y1 + rod.nome + 11;
+    if (op.rodapeNome) { ctx.fillStyle = CORES.verde; ctx.font = `700 ${rod.nome}px ${SANS}`; ctx.fillText(op.rodapeNome, W / 2, y1); }
+    if (op.rodapeOab) { ctx.fillStyle = CORES.marrom; ctx.font = `400 ${rod.oab}px ${SANS}`; ctx.fillText(op.rodapeOab, W / 2, y2); }
+  }
   ctx.textAlign = "left";
 
   // Conteúdo: o tamanho das letras diminui até tudo caber entre o filete e a faixa.
